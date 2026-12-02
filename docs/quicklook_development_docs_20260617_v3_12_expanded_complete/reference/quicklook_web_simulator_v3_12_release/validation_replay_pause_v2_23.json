@@ -1,0 +1,31 @@
+{
+  "report": {
+    "afterPlay": {
+      "playing": true,
+      "timer": 1,
+      "button": "Pause replay"
+    },
+    "afterPause": {
+      "playing": false,
+      "timer": null,
+      "button": "Play replay"
+    },
+    "afterSecondPlay": {
+      "playing": true,
+      "timer": 2,
+      "button": "Pause replay"
+    },
+    "afterExplicitPause": {
+      "playing": false,
+      "timer": null,
+      "button": "Play replay"
+    },
+    "afterSecondPause": {
+      "playing": false,
+      "timer": null,
+      "button": "Play replay"
+    }
+  },
+  "activeTimers": [],
+  "failures": []
+}

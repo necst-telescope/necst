@@ -1,0 +1,181 @@
+{
+  "package": "quicklook_development_docs_20260617_v3_12_expanded_complete",
+  "checks": [
+    {
+      "name": "required doc exists: 01_necst_quicklook_development_master_plan_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "56526"
+    },
+    {
+      "name": "required doc exists: 02_quicklook_ui_and_data_contract_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "46753"
+    },
+    {
+      "name": "required doc exists: 03_quicklook_record_toml_extension_proposal_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "15653"
+    },
+    {
+      "name": "required doc exists: 04_quicklook_data_source_and_rsync_strategy_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "16381"
+    },
+    {
+      "name": "required doc exists: 06_quicklook_acceptance_validation_plan_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "37768"
+    },
+    {
+      "name": "required doc exists: 07_quicklook_next_development_roadmap_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "8515"
+    },
+    {
+      "name": "required doc exists: 11_quicklook_simulator_v3_12_release_review_ja_20260617_expanded.md",
+      "ok": true,
+      "detail": "2426"
+    },
+    {
+      "name": "required doc exists: 12_quicklook_xffts_reader_and_producer_boundary_ja_20260617_v3_12_expanded.md",
+      "ok": true,
+      "detail": "4882"
+    },
+    {
+      "name": "required doc exists: 13_quicklook_v3_9_to_v3_12_regression_history_ja_20260617.md",
+      "ok": true,
+      "detail": "1247"
+    },
+    {
+      "name": "required doc exists: 00_quicklook_coverage_comparison_ja_20260617_v3_12_expanded.md",
+      "ok": true,
+      "detail": "1107"
+    },
+    {
+      "name": "content term: v3.12",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: pause on product click",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: v3.10",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: staged",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: v3.11",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: QuicklookProducer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: record TOML",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "content term: XFFTS",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "line count not reduced: 01_necst_quicklook_development_master_plan_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "1743->1784"
+    },
+    {
+      "name": "line count not reduced: 02_quicklook_ui_and_data_contract_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "1721->1773"
+    },
+    {
+      "name": "line count not reduced: 03_quicklook_record_toml_extension_proposal_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "427->469"
+    },
+    {
+      "name": "line count not reduced: 04_quicklook_data_source_and_rsync_strategy_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "396->429"
+    },
+    {
+      "name": "line count not reduced: 06_quicklook_acceptance_validation_plan_ja_20260617_v3_12_expanded_integrated.md",
+      "ok": true,
+      "detail": "1198->1248"
+    },
+    {
+      "name": "v3.12 simulator source zip included",
+      "ok": true,
+      "detail": "54110"
+    },
+    {
+      "name": "v3.12 simulator source zip integrity",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v3.12 simulator extracted reference included",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "simulator report included: validation_report_v3_12_summary.json",
+      "ok": true,
+      "detail": "567"
+    },
+    {
+      "name": "simulator report included: validation_report_v3_11_summary.json",
+      "ok": true,
+      "detail": "1113"
+    },
+    {
+      "name": "simulator report included: validation_report_v3_9_performance.json",
+      "ok": true,
+      "detail": "341"
+    },
+    {
+      "name": "node --check app.js",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "run_product_pause_option_checks.js",
+      "ok": true,
+      "detail": "\"name\": \"other controls still pause replay\",       \"ok\": true,       \"detail\": {         \"playing\": false,         \"timer\": null,         \"button\": \"Play replay\"       }     }   ],   \"failures\": [] } "
+    },
+    {
+      "name": "run_replay_advancement_checks.js",
+      "ok": true,
+      "detail": " \"t\": 75,     \"playing\": true,     \"timer\": true   },   \"finalPause\": {     \"t\": 75,     \"playing\": false,     \"timer\": null,     \"button\": \"Play replay\"   },   \"activeTimers\": [],   \"failures\": [] } "
+    },
+    {
+      "name": "run_performance_checks_v39.js",
+      "ok": true,
+      "detail": "ectedFirstMs\": 463,   \"selectedCachedMs\": 0,   \"selectedIncrementalAdvanceMs\": 22,   \"allProductIncrementalMs\": 10252,   \"averageCacheSize\": 23,   \"currentSpectrumCacheSize\": 4531,   \"failures\": [] } "
+    },
+    {
+      "name": "run_all_checks.sh",
+      "ok": true,
+      "detail": "run separately during build with rc=0; not rerun inside final validation to avoid long duplicate execution"
+    }
+  ],
+  "failures": [],
+  "summary": {
+    "top_level_md_count": 34,
+    "top_level_md_lines": 23861,
+    "top_level_md_chars": 548173
+  }
+}

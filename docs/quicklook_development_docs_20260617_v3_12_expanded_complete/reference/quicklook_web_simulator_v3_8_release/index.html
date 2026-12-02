@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NECST/XFFTS Quicklook Simulator v3.8</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="titlebox">
+      <h1>NECST/XFFTS Quicklook Simulator v3.8</h1>
+      <p>Integrated quicklook simulator for OTF, Grid, PSW, RadioPointing, repeat accumulation, Skydip, direct local execution, and rsync-delayed analysis-PC operation. Plots always use complete records available to the quicklook reader.</p>
+    </div>
+    <div class="controls" aria-label="Replay controls">
+      <label>Scenario
+        <select id="scenarioSelect">
+          <option value="PSW">PSW</option>
+          <option value="GRID">Grid short</option>
+          <option value="GRID_LONG">Grid long 120m</option>
+          <option value="OTF">OTF short</option>
+          <option value="OTF_LONG">OTF long 90m</option>
+          <option value="RADIO_POINTING_SCAN">RadioPointing scan</option>
+          <option value="RADIO_POINTING_POINT">RadioPointing point</option>
+          <option value="SKYDIP">Skydip runtime</option>
+        </select>
+      </label>
+      <label>Data source
+        <select id="dataSource">
+          <option value="direct_local">Direct local / spectrometer PC</option>
+          <option value="rsync_1s">rsync every 1 s</option>
+          <option value="rsync_5s">rsync every 5 s</option>
+          <option value="rsync_10s">rsync every 10 s</option>
+          <option value="rsync_bursty">rsync bursty / jitter</option>
+        </select>
+      </label>
+      <label>Product
+        <select id="productSelect"></select>
+      </label>
+      <label>TP scale
+        <select id="tpScale">
+          <option value="raw">Raw TP</option>
+          <option value="log">log10 Raw TP</option>
+          <option value="modeNorm">OBSMODE-normalized TP</option>
+        </select>
+      </label>
+      <label>TP view
+        <select id="tpView">
+          <option value="overview">Overview</option>
+          <option value="current">Current scan/point/cal block</option>
+          <option value="last60">Last 60 s</option>
+          <option value="last300">Last 5 min</option>
+          <option value="last600">Last 10 min</option>
+          <option value="last900">Last 15 min</option>
+        </select>
+      </label>
+      <label>Range basis
+        <select id="rangeBasis">
+          <option value="velocity">velocity km/s</option>
+          <option value="channel">channel index</option>
+        </select>
+      </label>
+      <label>TP range
+        <input id="tpRange" type="text" value="-30:30" title="velocity km/s by default, or channel range when range basis is channel" />
+      </label>
+      <label>RMS ranges
+        <input id="rmsRanges" type="text" value="-150:-90,90:150" title="comma-separated ranges; velocity km/s by default" />
+      </label>
+      <label>Tref K
+        <input id="tRefK" type="number" step="0.01" value="273.15" />
+      </label>
+
+      <label>OTF/RP scan spectrum sec
+        <select id="specAvgSec">
+          <option value="2">2 s</option>
+          <option value="5" selected>5 s</option>
+          <option value="10">10 s</option>
+          <option value="15">15 s</option>
+          <option value="30">30 s</option>
+        </select>
+      </label>
+      <label>Accumulation
+        <select id="accumulationScope">
+          <option value="current_repeat">current repeat</option>
+          <option value="all_repeats" selected>all repeats</option>
+          <option value="both">both</option>
+        </select>
+      </label>
+      <label>Replay speed
+        <select id="replaySpeed">
+          <option value="1">1×</option>
+          <option value="3">3×</option>
+          <option value="5">5×</option>
+          <option value="10">10×</option>
+          <option value="30">30×</option>
+          <option value="60">60×</option>
+        </select>
+      </label>
+      <label class="check-label"><input id="pauseOnSelect" type="checkbox" checked /> pause on product click</label>
+      <button id="playButton">Play replay</button>
+      <label class="timeControl">Time
+        <input id="timeSlider" type="range" min="0" max="0" value="0" />
+      </label>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="summary-grid" aria-label="Current replay state">
+      <div class="summary-card"><span>SCENARIO</span><b id="scenarioText">--</b></div>
+      <div class="summary-card"><span>TIME</span><b id="stepText">--</b></div>
+      <div class="summary-card"><span>DATA SYNC</span><b id="syncText">--</b></div>
+      <div class="summary-card"><span>DATA OBSMODE</span><b id="modeText">--</b></div>
+      <div class="summary-card"><span>DATA BLOCK</span><b id="itemText">--</b></div>
+      <div class="summary-card wide-summary"><span>SELECTED PRODUCT</span><b id="productText">--</b></div>
+      <div class="summary-card"><span>AXIS / PREVIEW</span><b id="axisText">--</b></div>
+      <div class="summary-card"><span>TP VIEW</span><b id="viewText">--</b></div>
+      <div class="summary-card"><span>RMS WINDOWS</span><b id="rmsText">--</b></div>
+      <div class="summary-card"><span>REPEAT / MODE</span><b id="repeatText">--</b></div>
+    </section>
+
+    <section class="main-workspace">
+      <section class="card tp-card">
+        <div class="card-title">
+          <h2>All-product TP monitor</h2>
+          <p>Rows are products; columns are elapsed time bins. The selected product row is highlighted.</p>
+          <span id="tpMonitorCaption">--</span>
+        </div>
+        <canvas id="tpHeatmap" class="heatmap" aria-label="All-product TP monitor"></canvas>
+        <canvas id="obsmodeBar" class="modebar" aria-label="OBSMODE timeline"></canvas>
+        <div class="legend-row">
+          <span class="legend-chip hot">HOT</span><span class="legend-chip off">OFF</span><span class="legend-chip on">ON</span><span class="legend-chip other">OTHER</span>
+          <span class="legend-note">OBSMODE band is only a timeline; time labels are drawn below it so they do not overlap the color bar.</span>
+        </div>
+        <canvas id="selectedTP" class="plot selected-tp" aria-label="Selected product TP versus time"></canvas>
+        <div class="metric-row compact" id="tpMetrics"></div>
+
+        <div class="subpanel raw-subpanel">
+          <div class="card-title compact-title">
+            <h2>Raw reference spectra</h2>
+            <p id="rawDefinition">HOT/OFF/ON definition is shown here.</p>
+            <span id="rawCaption">--</span>
+          </div>
+          <canvas id="rawSpectra" class="plot rawplot" aria-label="Raw reference spectra"></canvas>
+        </div>
+      </section>
+
+      <section class="card cal-card">
+        <div class="card-title">
+          <h2>Rough calibrated spectra / Skydip panel</h2>
+          <p>PSW/Grid: current updates only when one 30 s ON block completes. OTF: current updates when one selected OTF integration window completes. Yellow is the running mean of those completed current spectra.</p>
+          <span id="calCaption">--</span>
+        </div>
+        <canvas id="calSpectra" class="plot calplot" aria-label="Rough calibrated spectra"></canvas>
+        <div class="legend-row"><span class="line-key current">current/latest ON</span><span class="line-key average">all completed ON average</span><span class="line-key rmswin">RMS windows</span></div>
+        <div class="metric-row" id="calMetrics"></div>
+
+        <div class="subpanel thumb-subpanel">
+          <div class="card-title compact-title">
+            <h2>All-product calibrated spectra thumbnails / Skydip products</h2>
+            <p>Click a tile to select and enlarge it above. Yellow all-completed average is drawn on top of blue current/latest ON.</p>
+            <span id="thumbCaption">--</span>
+          </div>
+          <div id="thumbGrid" class="thumb-grid"></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="bottom-grid">
+      <section class="card status-card">
+        <div class="card-title">
+          <h2>Product status</h2>
+          <p>All rows show current and all-completed RMS. Click a row to select product; replay pauses if enabled.</p>
+          <span id="statusCount">-- products</span>
+        </div>
+        <div class="table-wrap">
+          <table id="statusTable">
+            <thead><tr><th>Product</th><th>Receiver/board</th><th>TP raw</th><th>Cal RMS K cur/all</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card mode-card">
+        <div class="card-title">
+          <h2>Mode / repeat / skydip explanation</h2>
+          <p>OTF/Grid/RadioPointing share common long-view logic; Skydip uses runtime-command metadata and airmass display.</p>
+          <span id="modeCaption">--</span>
+        </div>
+        <div class="mode-grid" id="modeGrid"></div>
+      </section>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

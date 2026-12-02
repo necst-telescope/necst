@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "name": "v3.10 staged partial path removed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "completed running mean function exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "replay frame function exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "wall-clock replay advancement constants exist",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "TP shared margin exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "data source modes exist",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "failures": []
+}

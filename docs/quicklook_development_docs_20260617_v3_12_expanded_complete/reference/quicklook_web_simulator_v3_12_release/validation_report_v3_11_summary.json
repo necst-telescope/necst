@@ -1,0 +1,31 @@
+{
+  "version": "v3.12",
+  "decision": "v3.10 staged update rejected; v3.12 is v3.9-based stable rollback with no staged partial update path.",
+  "checks": {
+    "node_syntax": "OK",
+    "v311_regression": "OK",
+    "replay_advancement": "OK",
+    "replay_pause": "OK",
+    "interaction_responsiveness": "OK",
+    "data_source": "OK",
+    "performance_v39_style": "OK",
+    "status": "OK",
+    "replay_speed": "OK"
+  },
+  "performance": {
+    "scenario": "OTF_LONG",
+    "products": 23,
+    "dumps": 54210,
+    "tpOverviewFirstMs": 30,
+    "tpOverviewCachedMs": 0,
+    "selectedFirstMs": 447,
+    "selectedCachedMs": 0,
+    "selectedIncrementalAdvanceMs": 23,
+    "allProductIncrementalMs": 9599
+  },
+  "notes": [
+    "v3.12 deliberately removes the v3.10 staged thumbnails/status path.",
+    "A late-time cold jump can still take several seconds when all products need a complete cache catch-up; this is the same trade-off as v3.9 and was preferred over very slow staged updating.",
+    "For production, this all-product catch-up should be moved to QuicklookProducer or a worker/background precompute path."
+  ]
+}

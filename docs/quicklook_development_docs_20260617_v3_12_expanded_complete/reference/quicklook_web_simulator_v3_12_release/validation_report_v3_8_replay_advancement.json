@@ -1,0 +1,42 @@
+{
+  "start": {
+    "t": 0,
+    "playing": true,
+    "timer": true,
+    "button": "Pause replay"
+  },
+  "after1": {
+    "t": 25,
+    "playing": true,
+    "timer": true
+  },
+  "after2": {
+    "t": 50,
+    "playing": true,
+    "timer": true
+  },
+  "paused": {
+    "t": 50,
+    "playing": false,
+    "timer": null,
+    "button": "Play replay"
+  },
+  "afterPausedTick": {
+    "t": 50,
+    "playing": false,
+    "timer": null
+  },
+  "afterSecondPlayTick": {
+    "t": 75,
+    "playing": true,
+    "timer": true
+  },
+  "finalPause": {
+    "t": 75,
+    "playing": false,
+    "timer": null,
+    "button": "Play replay"
+  },
+  "activeTimers": [],
+  "failures": []
+}

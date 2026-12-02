@@ -1,0 +1,50 @@
+{
+  "cases": [
+    {
+      "scenario": "OTF_LONG",
+      "specsec": 5,
+      "t": 1626,
+      "counts": {
+        "ok": 21,
+        "watch": 0,
+        "warn": 2,
+        "unknown": 0
+      },
+      "warnRows": [
+        "2LL/13CO",
+        "4RL/13CO"
+      ]
+    },
+    {
+      "scenario": "GRID_LONG",
+      "specsec": 5,
+      "t": 2181,
+      "counts": {
+        "ok": 21,
+        "watch": 0,
+        "warn": 2,
+        "unknown": 0
+      },
+      "warnRows": [
+        "2LL/13CO",
+        "4RL/13CO"
+      ]
+    },
+    {
+      "scenario": "PSW",
+      "specsec": 5,
+      "t": 3419,
+      "counts": {
+        "ok": 21,
+        "watch": 0,
+        "warn": 2,
+        "unknown": 0
+      },
+      "warnRows": [
+        "2LL/13CO",
+        "4RL/13CO"
+      ]
+    }
+  ],
+  "failures": []
+}

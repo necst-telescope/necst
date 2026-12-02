@@ -1,0 +1,15 @@
+{
+  "scenario": "OTF_LONG",
+  "products": 23,
+  "dumps": 54210,
+  "tpOverviewFirstMs": 40,
+  "tpOverviewCachedMs": 0,
+  "tpBins": 706,
+  "selectedFirstMs": 463,
+  "selectedCachedMs": 0,
+  "selectedIncrementalAdvanceMs": 22,
+  "allProductIncrementalMs": 10252,
+  "averageCacheSize": 23,
+  "currentSpectrumCacheSize": 4531,
+  "failures": []
+}

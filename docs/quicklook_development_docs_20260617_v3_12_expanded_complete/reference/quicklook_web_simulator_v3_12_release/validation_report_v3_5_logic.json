@@ -1,0 +1,157 @@
+{
+  "checks": [
+    {
+      "name": "radio scan scenario exists",
+      "ok": true,
+      "detail": {
+        "label": "RadioPointing scan",
+        "durationSec": 720,
+        "kind": "RP_SCAN",
+        "nLine": 16,
+        "repeatCount": 2
+      }
+    },
+    {
+      "name": "radio point scenario exists",
+      "ok": true,
+      "detail": {
+        "label": "RadioPointing point",
+        "durationSec": 640,
+        "kind": "RP_POINT",
+        "nx": 5,
+        "ny": 5,
+        "repeatCount": 2
+      }
+    },
+    {
+      "name": "skydip scenario exists",
+      "ok": true,
+      "detail": {
+        "label": "Skydip runtime command",
+        "durationSec": 220,
+        "kind": "SKYDIP",
+        "repeatCount": 1,
+        "runtimeCommand": true
+      }
+    },
+    {
+      "name": "radio scan has ON and OTHER",
+      "ok": true,
+      "detail": {
+        "modes": [
+          "HOT",
+          "OTHER",
+          "OFF",
+          "ON"
+        ],
+        "n": 7200,
+        "onItems": 16,
+        "skydipPoints": 0
+      }
+    },
+    {
+      "name": "radio point has point ON items",
+      "ok": true,
+      "detail": {
+        "modes": [
+          "HOT",
+          "OTHER",
+          "OFF",
+          "ON"
+        ],
+        "n": 18960,
+        "onItems": 50,
+        "skydipPoints": 0
+      }
+    },
+    {
+      "name": "skydip uses HOT/SKY/OTHER and no OFF",
+      "ok": true,
+      "detail": {
+        "modes": [
+          "HOT",
+          "OTHER",
+          "SKY"
+        ],
+        "n": 2200,
+        "onItems": 7,
+        "skydipPoints": 7
+      }
+    },
+    {
+      "name": "repeat current/all counts differ for repeated observation",
+      "ok": true,
+      "detail": {
+        "repAll": {
+          "current": 3,
+          "repeats": 3,
+          "curCount": 198,
+          "allCount": 846,
+          "scope": "all_repeats"
+        },
+        "repCur": {
+          "current": 3,
+          "repeats": 3,
+          "curCount": 198,
+          "allCount": 846,
+          "scope": "current_repeat"
+        }
+      }
+    },
+    {
+      "name": "radio scan spectrum rule mentions scan integration",
+      "ok": true,
+      "detail": "RadioPointing scan: current = latest completed 5 s scan integration; all = running mean of completed scan integrations"
+    },
+    {
+      "name": "radio point spectrum rule mentions completed point",
+      "ok": true,
+      "detail": "RadioPointing point: current = latest completed 30 s point; all = running mean of completed pointing points"
+    },
+    {
+      "name": "skydip spectrum rule is runtime command",
+      "ok": true,
+      "detail": {
+        "rule": "Skydip runtime command: HOT before/after and SKY points; display airmass vs rough Tsky/tau, not ordinary ON averaging",
+        "points": 7
+      }
+    },
+    {
+      "name": "direct local zero lag",
+      "ok": true,
+      "detail": {
+        "obsIdx": 18000,
+        "dataIdx": 18000,
+        "obsSec": 1800,
+        "dataSec": 1800,
+        "lagSec": 0,
+        "status": "live",
+        "cfg": {
+          "label": "Direct local / spectrometer PC",
+          "periodSec": 0,
+          "copyLagSec": 0,
+          "description": "reader sees local complete records immediately"
+        }
+      }
+    },
+    {
+      "name": "rsync never reads future data",
+      "ok": true,
+      "detail": {
+        "obsIdx": 18000,
+        "dataIdx": 17987,
+        "obsSec": 1800,
+        "dataSec": 1798.7,
+        "lagSec": 1.2999999999999545,
+        "status": "live",
+        "cfg": {
+          "label": "rsync every 5 s",
+          "periodSec": 5,
+          "copyLagSec": 1.2,
+          "description": "analysis PC receives records in small bursts"
+        }
+      }
+    }
+  ],
+  "failures": []
+}

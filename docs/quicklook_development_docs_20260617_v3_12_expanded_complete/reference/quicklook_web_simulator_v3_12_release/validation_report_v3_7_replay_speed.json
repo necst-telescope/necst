@@ -1,0 +1,14 @@
+{
+  "version": "v3.7",
+  "changes": [
+    "Replay clock advances by actual wall-clock elapsed time, not a fixed assumed interval.",
+    "Fractional dump accumulator prevents speed drift at low/high replay speeds.",
+    "Light redraw cadence is separated from simulation-time advancement.",
+    "Heavy redraw throttling and v3.6 interaction responsiveness are retained."
+  ],
+  "checks": {
+    "node_syntax": "OK",
+    "run_all_checks": "OK",
+    "replay_speed_checks": "OK"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": "v3.12",
+  "fix": "pause on product click checkbox now controls product selection pause behavior",
+  "base": "v3.11 stable rollback from v3.10 staged update",
+  "verified": {
+    "node_check_app_js": "OK",
+    "run_all_checks_sh": "OK",
+    "run_product_pause_option_checks_js": "OK",
+    "run_performance_checks_v39_js": "OK"
+  },
+  "product_pause_semantics": {
+    "checked": "product selection pauses replay",
+    "unchecked": "product selection changes product while replay continues",
+    "other_controls": "still pause replay during replay"
+  }
+}
