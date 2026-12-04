@@ -31,10 +31,11 @@ class SignalGeneratorController(DeviceNode):
                     f"{self.io[key].get_freq()}, "
                     f"Output is {self.io[key].get_output_status()}"
                 )
-            for key in self.io.keys():
-                if "FSW" in self.io[key].Model.upper():
-                    self.create_safe_timer(1, self.check_status)
-                    break
+            if any(
+                callable(getattr(device, "check_reference_status", None))
+                for device in self.io.values()
+            ):
+                self.create_safe_timer(1, self.check_status)
 
         except Exception as e:
             self.logger.error(f"{self.NodeName} Node is shutdown due to Exception: {e}")
@@ -74,10 +75,11 @@ class SignalGeneratorController(DeviceNode):
 
     def check_status(self):
         for key in self.io.keys():
-            if "FSW" not in self.io[key].Model.upper():
+            device = self.io[key]
+            if not callable(getattr(device, "check_reference_status", None)):
                 continue
-            if not self.io[key].check_reference_status():
-                self.logger.warning(f"{key}: Internal reference selected")
+            if not device.check_reference_status():
+                self.logger.warning(f"{key}: External reference is not locked")
 
 
 def main(args=None):
