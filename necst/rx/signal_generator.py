@@ -79,7 +79,7 @@ class SignalGeneratorController(DeviceNode):
             if not callable(getattr(device, "check_reference_status", None)):
                 continue
             if not device.check_reference_status():
-                self.logger.warning(f"{key}: External reference is not locked")
+                self.logger.warning(f"{key}: Internal reference selected")
 
 
 def main(args=None):
