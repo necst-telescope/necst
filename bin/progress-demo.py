@@ -334,7 +334,7 @@ def make_snapshot(
             "tp_range_stop": -1,
             "qlook_ch_start": 0,
             "qlook_ch_stop": 100,
-            "metadata_position": "ON" if is_line else "PRE",
+            "metadata_position": "ON",
             "metadata_id": str(line),
             "section_kind": kind,
             "section_label": f"{kind}:{line + 1}",
@@ -343,9 +343,10 @@ def make_snapshot(
             "warning": "" if not stale_demo else "demo stale mode",
         },
         "chopper": {
-            "insert": bool(is_line),
-            "state": "in" if is_line else "out",
-            "position": 4750 if is_line else 0,
+            # The ambient load is inserted only for HOT; ON/OFF/SKY need it removed.
+            "insert": False,
+            "state": "out",
+            "position": 0,
             "time_unix": now - 0.10,
         },
         "time_sync": {
@@ -479,11 +480,13 @@ class DemoWriter:
                     line_index=prev_line,
                 )
                 if prev_kind == "line":
+                    # A scan_block is a single plan item; only its lines finish
+                    # here.  (Emitting plan_item_finished for the block would make
+                    # Plan View mark every line as done after the first one.)
                     self._event(
-                        "plan_item_finished",
+                        "line_finished",
                         item_uid="demo:otf:scan_block:0",
-                        index0=prev_line,
-                        index0_end=prev_line,
+                        index0=0,
                         line_index=prev_line,
                     )
             self._event(

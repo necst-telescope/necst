@@ -42,6 +42,7 @@ from . import (
     live_telemetry,
     node_health,
 )
+from .static_files import send_static
 from ..az_unwrap_limits import assert_mount_az_allowed_when_unwrap_disabled
 
 JsonDict = Dict[str, Any]
@@ -3959,6 +3960,8 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - stdlib method name
         if self.path in {"/", "/index.html"}:
             self._send_text(self.server.html)
+            return
+        if send_static(self, self.path):
             return
         if self.path == "/health":
             self._send_json(
