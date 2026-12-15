@@ -175,24 +175,18 @@ wa-badge[variant="brand"] { background: var(--necst-brand-quiet); color: var(--n
 wa-badge.nodot::part(base)::before { display: none; }
 wa-badge.mono { font-family: var(--mono); }
 
-/* ---- App bar ---- */
-.appbar { position: sticky; top: 0; z-index: 30; background: var(--necst-surface); border-bottom: 1px solid var(--necst-border); }
-.appbar-inner { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 24px; max-width: 1640px; margin: 0 auto; }
-.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--necst-brand); flex: none; }
-.brand b { font-size: 18px; letter-spacing: 0.01em; }
-.brand .site { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
-.nav { display: flex; gap: 6px; align-items: center; }
-.nav .current { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 6px; background: var(--necst-surface-2); font-size: var(--necst-fs-value); font-weight: 600; color: var(--necst-text); }
-.nav wa-button { --wa-form-control-height: 34px; }
-.appbar-spacer { flex: 1 1 20px; }
-.authority { text-align: right; line-height: 1.25; }
-.authority .auth-main { font-size: var(--necst-fs-body); color: var(--necst-text); }
+/* ---- App bar (shared .necst-appbar styles live in necst-theme.css) ---- */
+.authority { text-align: left; line-height: 1.2; }
+.authority .auth-main { font-size: var(--necst-fs-body); font-weight: 600; color: var(--necst-text); }
 .authority .auth-main.warn { color: var(--necst-warning-text); }
 .authority .auth-main.ok { color: var(--necst-success-text); }
-.authority small { display: block; font-size: var(--necst-fs-label); }
+.authority small { display: block; font-size: 12px; color: var(--necst-text-quiet); }
+.auth-pill { padding-left: 14px; }
+.auth-pill wa-button { --wa-form-control-height: 32px; }
 .appbar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-#stopButton::part(base), #abortObs::part(base) { font-weight: 700; }
+.safety-actions wa-button { --wa-form-control-height: 40px; }
+#stopButton::part(base), #abortObs::part(base) { font-weight: 700; letter-spacing: .02em; }
+#stopButton::part(base) { padding-inline: 18px; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 6px 16px -8px rgba(213,51,60,.9); }
 #stopButton::part(label)::before { content: ""; display: inline-block; width: 11px; height: 11px; background: #fff; margin-right: 8px; border-radius: 2px; }
 
 /* ---- Page ---- */
@@ -439,8 +433,6 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
 .page-foot { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); padding-top: 4px; }
 
 @media (max-width: 1050px) {
-  .appbar-inner { padding: 10px 14px; }
-  .appbar-spacer { display: none; }
   .authority { text-align: left; }
   .page { padding: 14px; }
   .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
@@ -464,26 +456,27 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
 </style>
 </head>
 <body>
-<header class="appbar" id="consoleHeader">
-  <div class="appbar-inner">
-    <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
-      <b>NECST</b>
-      <span class="site" id="telescopeLabel">&nbsp;</span>
-    </div>
-    <nav class="nav" aria-label="Pages">
-      <span class="current" aria-current="page">Console</span>
-      <wa-button id="openProgress" variant="neutral" appearance="plain" title="Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.">Progress &#8599;</wa-button>
+<header class="appbar necst-appbar" id="consoleHeader" data-accent="warning">
+  <div class="necst-appbar-inner">
+    <a class="necst-brand" href="/" title="NECST Operator Console">
+      <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Operator Console</span><span class="necst-site" id="telescopeLabel">site: &ndash;</span></span>
+    </a>
+    <nav class="necst-seg" aria-label="Pages">
+      <span aria-current="page">Console</span>
+      <wa-button id="openProgress" appearance="plain" title="Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.">Progress &#8599;</wa-button>
     </nav>
     <wa-badge id="modeBadge" variant="warning" pill>LIVE</wa-badge>
-    <span class="appbar-spacer"></span>
-    <div class="authority">
-      <div class="auth-main" id="authorityText">Authority: free</div>
-      <small>STOP / ABORT never need it</small>
+    <span class="necst-appbar-spacer"></span>
+    <div class="necst-pill auth-pill" title="Authority is needed for start / move / calibration actions. STOP and ABORT never need it.">
+      <div class="authority">
+        <div class="auth-main" id="authorityText">Authority: free</div>
+        <small>STOP / ABORT never need it</small>
+      </div>
+      <wa-button id="authorityButton" variant="brand" appearance="accent" size="s">Acquire authority</wa-button>
     </div>
-    <div class="appbar-actions">
-      <wa-button id="authorityButton" variant="brand" appearance="accent">Acquire authority</wa-button>
-      <wa-button id="abortObs" variant="danger" appearance="accent" title="Abort a running observation sequence and request recorder/gate/progress cleanup. Safety action: kept clickable even if status has not yet detected observing.">ABORT observation</wa-button>
+    <span class="necst-vsep" aria-hidden="true"></span>
+    <div class="appbar-actions safety-actions">
+      <wa-button id="abortObs" variant="danger" appearance="outlined" title="Abort a running observation sequence and request recorder/gate/progress cleanup. Safety action: kept clickable even if status has not yet detected observing.">ABORT observation</wa-button>
       <wa-button id="stopButton" variant="danger" appearance="accent" title="Stop antenna motion immediately. Safety action: always clickable.">STOP antenna</wa-button>
     </div>
   </div>
@@ -2671,7 +2664,7 @@ function renderStatus(data) {
   const upperFirst = (text) => { const t = String(text ?? ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
 
   // --- app bar: telescope, mode badge, mode callout ---
-  setText('telescopeLabel', data.telescope || '');
+  setText('telescopeLabel', [`site: ${siteName}`, data.telescope ? `telescope: ${data.telescope}` : ''].filter(Boolean).join('  ·  '));
   const guarded = Boolean(state.liveActions.guarded);
   const actionMode = String(data.action_mode || '').trim().toLowerCase();
   let modeBadgeKind = 'warn';
@@ -2695,6 +2688,8 @@ function renderStatus(data) {
   setBadge('modeBadge', modeBadgeKind, modeBadgeText);
   const modeCallout = qs('modeCallout');
   if (modeCallout) modeCallout.setAttribute('variant', calloutVariant);
+  const headerEl = qs('consoleHeader');
+  if (headerEl) headerEl.dataset.accent = calloutVariant;
   setText('modeCalloutTitle', calloutTitle);
   setText('modeCalloutText', calloutText);
 
