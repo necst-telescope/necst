@@ -63,6 +63,31 @@ except ModuleNotFoundError:
     static_files = importlib.util.module_from_spec(_static_files_spec)
     _static_files_spec.loader.exec_module(static_files)
 
+_SITE_SUMMARY: Optional[Dict[str, Any]] = None
+
+
+def progress_site_summary() -> Dict[str, Any]:
+    """Site / telescope names for the page header (resolved once, best effort)."""
+
+    global _SITE_SUMMARY
+    if _SITE_SUMMARY is not None:
+        return _SITE_SUMMARY
+    summary: Dict[str, Any] = {
+        "telescope": os.environ.get("TELESCOPE") or None,
+        "observatory": None,
+    }
+    try:
+        from necst.web import site_config as _site_config
+
+        observatory = _site_config.resolve_site_config().observatory
+        if observatory:
+            summary["observatory"] = observatory
+    except Exception:
+        pass
+    _SITE_SUMMARY = summary
+    return summary
+
+
 try:
     import tomllib  # Python 3.11+
 except ModuleNotFoundError:  # pragma: no cover - old Python fallback
@@ -3621,6 +3646,7 @@ def build_state(
                 full_plan=plan if isinstance(plan, dict) else None,
             ),
             "time_sync": time_sync_snapshot,
+            "site": progress_site_summary(),
             "operator_status": status_model.build_operator_status(
                 snapshot if isinstance(snapshot, dict) else None,
                 plan=plan if isinstance(plan, dict) else None,
@@ -3664,18 +3690,10 @@ wa-badge[hidden] { display: none; }
 wa-button { font-size: var(--necst-fs-body); }
 wa-button::part(base) { font-size: var(--necst-fs-body); }
 
-/* app bar */
-.appbar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--necst-border); background: var(--necst-surface); position: sticky; top: 0; z-index: 30; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--necst-text); }
-.brand:hover { text-decoration: none; }
-.logo { width: 24px; height: 24px; border-radius: 7px; background: var(--necst-brand); }
-.nav { display: flex; gap: 6px; }
-.nav a { padding: 6px 14px; border-radius: 8px; color: var(--necst-text-quiet); font-size: var(--necst-fs-value); font-weight: 600; }
-.nav a:hover { text-decoration: none; color: var(--necst-text); }
-.nav a.active { background: var(--necst-surface-2); color: var(--necst-text); }
-.appbar-right { margin-left: auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+/* app bar (shared .necst-appbar styles live in necst-theme.css) */
+.clocks { gap: 12px; }
 .clock { display: inline-flex; align-items: baseline; gap: 6px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); font-weight: 600; letter-spacing: .04em; }
-.clock b { color: var(--necst-text); font-size: 18px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.clock b { color: var(--necst-text); font-size: 17px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .timesrc { font-size: var(--necst-fs-label); color: var(--necst-text-quiet); font-weight: 600; letter-spacing: .02em; }
 .timesrc.ok { color: var(--necst-text-quiet); }
 .timesrc.critical { color: var(--necst-danger-text); }
@@ -3827,7 +3845,6 @@ body.layout-unlocked wa-card.card.resizing { outline: 2px solid var(--necst-warn
 }
 @media (max-width: 1100px) {
   main { padding: 12px; }
-  .appbar { padding: 10px 12px; }
   /* Narrow browser windows must fall back to a normal vertical dashboard.
      Keep user-defined order via flexbox order, but ignore grid row/column spans.
      Without this, grid-auto-rows makes each auto-placed card collapse to one
@@ -3857,15 +3874,21 @@ body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr
 </style>
 </head>
 <body>
-<header class="appbar">
-  <a class="brand" href="/" title="NECST Observation Progress"><span class="logo"></span>NECST</a>
-  <nav class="nav"><a id="navConsole" href="#">Console</a><a class="active" href="/">Progress</a></nav>
-  <div class="appbar-right">
-    <span class="clock">UTC <b id="clockUtc">--:--:--</b></span>
-    <span class="clock">LST <b id="clockLst">--:--:--</b></span>
-    <span class="timesrc" id="timeSrc" title="Time source reported by the spectrometer (IRIG-B)">GPS &middot; IRIG-B</span>
+<header class="appbar necst-appbar" id="progressHeader" data-accent="neutral">
+  <div class="necst-appbar-inner">
+    <a class="necst-brand" href="/" title="NECST Observation Progress">
+      <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Observation Progress</span><span class="necst-site" id="siteLabel">site: &ndash;</span></span>
+    </a>
+    <nav class="necst-seg" aria-label="Pages"><a id="navConsole" href="#">Console</a><a class="active" aria-current="page" href="/">Progress</a></nav>
+    <span class="necst-appbar-spacer"></span>
+    <div class="necst-pill compact clocks" title="Server time (UTC) and local sidereal time">
+      <span class="clock">UTC <b id="clockUtc">--:--:--</b></span>
+      <span class="clock">LST <b id="clockLst">--:--:--</b></span>
+      <span class="timesrc" id="timeSrc" title="Time source reported by the spectrometer (IRIG-B)">GPS &middot; IRIG-B</span>
+    </div>
     <wa-badge id="freshBadge" variant="neutral" appearance="filled-outlined" pill>Connecting&hellip;</wa-badge>
     <wa-badge variant="neutral" appearance="filled-outlined" pill title="This page only reads status; it cannot send commands">Read-only</wa-badge>
+    <span class="necst-vsep" aria-hidden="true"></span>
     <wa-dropdown id="layoutMenu" placement="bottom-end">
       <wa-button slot="trigger" id="layoutMenuButton" appearance="outlined" size="s" with-caret title="Card layout tools">Layout</wa-button>
       <wa-dropdown-item id="layoutRowMinus" title="Make grid rows shorter">Row &minus;</wa-dropdown-item>
@@ -3873,7 +3896,7 @@ body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr
       <wa-dropdown-item id="layoutToggle" title="Unlock card layout editing">Layout: locked</wa-dropdown-item>
       <wa-dropdown-item id="layoutReset" title="Restore the standard card order and grid sizes">Reset layout</wa-dropdown-item>
     </wa-dropdown>
-    <a href="/api/state">JSON</a>
+    <wa-button href="/api/state" target="_blank" appearance="plain" size="s" title="Raw progress state (JSON)">JSON</wa-button>
   </div>
 </header>
 <main>
@@ -6067,6 +6090,8 @@ function renderAlerts(alerts) {
   const list = document.getElementById('alertList');
   const level = alerts.some(x => x.level === 'danger') ? 'danger' : (alerts.length ? 'warning' : 'success');
   if (box.getAttribute('variant') !== level) box.setAttribute('variant', level);
+  const header = document.getElementById('progressHeader');
+  if (header) header.dataset.accent = level === 'success' ? 'neutral' : level;
   title.textContent = alerts.length ? `${alerts.length} alert${alerts.length === 1 ? '' : 's'}` : 'No alerts';
   list.innerHTML = alerts.length ? alerts.map(x => `<span class="lv-${x.level}">${esc(x.text)}</span>`).join('') : esc(ALERT_WATCH_TEXT);
   const byCard = {};
@@ -6225,6 +6250,10 @@ async function update() {
     const res = await fetch('/api/state?events=12', {cache:'no-store'});
     const s = await res.json();
     lastFetchFailedAt = null;
+    const site = s.site || {};
+    const siteText = [`site: ${site.observatory || site.telescope || 'unknown'}`, site.observatory && site.telescope && site.observatory !== site.telescope ? `telescope: ${site.telescope}` : ''].filter(Boolean).join('  \u00b7  ');
+    const siteEl = document.getElementById('siteLabel');
+    if (siteEl && siteEl.textContent !== siteText) siteEl.textContent = siteText;
     const snap = s.snapshot || {};
     const obs = snap.observation || {};
     const life = snap.lifecycle || {};
