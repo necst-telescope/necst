@@ -2067,6 +2067,12 @@ function healthClass(value) {
   if (text === 'DEGRADED' || text === 'UNKNOWN') return 'warn';
   return 'info';
 }
+function formatNtpOffsetUs(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) ? `${(ms * 1000).toFixed(0)} µs` : '—';
+}
+function ntpOffsetTextUs(value) {
+  return String(value ?? '').replace(/(offset\s+)([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s+ms\b/gi, (_, prefix, ms) => prefix + formatNtpOffsetUs(Number(ms)));
+}
 function ntpHealthHtml(payload) {
   const enabled = payload?.enabled !== false;
   const statusLabel = value => ({ok:'OK', warn:'WARN', bad:'NG', unknown:'UNKNOWN'}[value] || 'UNKNOWN');
@@ -2077,12 +2083,12 @@ function ntpHealthHtml(payload) {
   const hosts = Array.isArray(payload?.hosts) ? payload.hosts : [];
   const rows = hosts.map(host => {
     const mark = statusLabel(host.status);
-    const offset = typeof host.offset_ms === 'number' && Number.isFinite(host.offset_ms) ? `${host.offset_ms.toFixed(3)} ms` : '—';
-    const info = [host.host, host.method, offset, host.source ? `source: ${host.source}` : '', host.reason].filter(Boolean).join(' / ');
+    const offset = formatNtpOffsetUs(host.offset_ms);
+    const info = [host.host, host.method, offset, host.source ? `source: ${host.source}` : '', ntpOffsetTextUs(host.reason)].filter(Boolean).join(' / ');
     return `<div class="node-health-row"><span class="badge ${statusClass(mark)}">${mark}</span><b>${escapeHtml(host.name || host.host || 'host')}</b><span class="name">${escapeHtml(info)}</span></div>`;
   }).join('');
   const checked = typeof payload?.checked_at_unix === 'number' && Number.isFinite(payload.checked_at_unix) ? new Date(payload.checked_at_unix * 1000).toISOString() : '';
-  const summary = escapeHtml(payload?.summary || 'Waiting for NTP health');
+  const summary = escapeHtml(ntpOffsetTextUs(payload?.summary || 'Waiting for NTP health'));
   return {badge, details:`<b>NTP / Time sync</b><div class="node-health-note">${summary}${checked ? ` / Last checked: ${escapeHtml(checked)}` : ''}</div>${rows}`};
 }
 function renderNodeHealth(payload) {
