@@ -924,13 +924,6 @@ summary { cursor: pointer; color: var(--muted); }
             </div>
             <div class="notice bad" id="antennaRemoteError" hidden></div>
             <div class="notice warn">This shows the last DO output request. The physical switch state is not read back. Change mode only after antenna control and chopper motion have stopped.</div>
-            <div class="notice warn" id="antennaRemoteConfirm" hidden>
-              <div id="antennaRemoteConfirmText"></div>
-              <div class="actions" style="margin-top:8px">
-                <button id="confirmAntennaRemote" class="primary" type="button">Confirm request</button>
-                <button id="cancelAntennaRemote" class="secondary" type="button">Cancel</button>
-              </div>
-            </div>
             <div class="actions">
               <button id="antennaLocal" class="secondary">LOCAL (Remote OFF)</button>
               <button id="antennaRemote" class="secondary">REMOTE (Remote ON)</button>
@@ -1258,7 +1251,6 @@ const state = {
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
   lastAntennaRemoteResult: null,
-  pendingAntennaRemote: null,
   demoObsBrowser: false,
   selectedObsPath: "",
   progressLaunch: {active: false, openedUrl: "", message: ""}
@@ -1759,14 +1751,18 @@ function updateAntennaRemoteStatus(remoteStatus) {
   const failed = lastResult.status === 'error';
   const simulated = lastResult.status === 'simulated';
   const pending = lastResult.status === 'pending';
-  const requestedMode = lastResult.remote === true ? 'REMOTE' : 'LOCAL';
+  const succeeded = lastResult.status === 'success';
+  const requestedMode = lastResult.remote === true ? 'REMOTE' : (lastResult.remote === false ? 'LOCAL' : 'unknown');
+  const topicMode = remote === true ? 'REMOTE' : (remote === false ? 'LOCAL' : 'unknown');
   const el = qs('antennaRemoteStatus');
   if (el) {
     el.textContent = failed
       ? `ERROR requesting ${requestedMode} · last DO: ${requestedLabel}`
       : (pending
         ? `REQUESTING ${lastResult.remote === true ? 'REMOTE' : 'LOCAL'}...`
-        : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`));
+        : (succeeded
+          ? `${requestedMode} accepted · current DO: ${topicMode}`
+          : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`)));
     el.classList.toggle('bad', failed);
     el.classList.toggle('warn', pending);
     el.title = failed ? String(lastResult.reason || 'Remote switch request failed') : '';
@@ -1785,6 +1781,14 @@ function updateAntennaRemoteStatus(remoteStatus) {
       errorEl.hidden = false;
       errorEl.className = 'notice warn';
       errorEl.textContent = `Waiting for the ${requestedMode} service response. The DO output has not been confirmed.`;
+    } else if (succeeded && typeof remote === 'boolean' && remote !== lastResult.remote) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `${requestedMode} service request succeeded, but the latest DO status Topic still reports ${topicMode}.`;
+    } else if (succeeded) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice ok';
+      errorEl.textContent = `${requestedMode} service request succeeded${lastResult.reason ? `: ${lastResult.reason}` : ''}. This confirms the DO request only, not the physical switch position.`;
     } else {
       errorEl.hidden = true;
       errorEl.className = 'notice bad';
@@ -1795,29 +1799,17 @@ function updateAntennaRemoteStatus(remoteStatus) {
   setActionButtonCurrent('antennaRemote', remote === true, 'REMOTE (current request)', 'REMOTE (Remote ON)');
 }
 
-function requestAntennaRemoteConfirmation(remote) {
-  state.pendingAntennaRemote = Boolean(remote);
-  const mode = remote ? 'REMOTE' : 'LOCAL';
-  const vector = remote ? '[1, 1, 0, 0]' : '[0, 0, 0, 0]';
-  const panel = qs('antennaRemoteConfirm');
-  const text = qs('antennaRemoteConfirmText');
-  const confirmButton = qs('confirmAntennaRemote');
-  if (text) text.textContent = `Request ${mode}? This writes ${vector} to DO1..DO4.`;
-  if (confirmButton) confirmButton.textContent = `Confirm ${mode}`;
-  if (panel) panel.hidden = false;
-}
-
-function cancelAntennaRemoteConfirmation() {
-  state.pendingAntennaRemote = null;
-  const panel = qs('antennaRemoteConfirm');
-  if (panel) panel.hidden = true;
-}
-
-async function confirmAntennaRemoteRequest() {
-  const remote = state.pendingAntennaRemote;
-  if (typeof remote !== 'boolean') return;
-  cancelAntennaRemoteConfirmation();
-  await api('set_antenna_remote', {remote});
+function restoreAntennaRemoteResult(data) {
+  if (state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending') return;
+  const entries = Array.isArray(data && data.log) ? data.log : [];
+  const entry = entries.find(item => item && item.action === 'set_antenna_remote');
+  if (!entry) return;
+  const result = entry.data && typeof entry.data === 'object' ? entry.data : {};
+  state.lastAntennaRemoteResult = {
+    status: result.dry_run === true ? 'simulated' : (entry.ok === true ? 'success' : 'error'),
+    remote: typeof result.remote === 'boolean' ? result.remote : undefined,
+    reason: String(entry.message || '')
+  };
 }
 
 function basenameFromPath(path) {
@@ -2405,7 +2397,6 @@ function applyCapabilities(data) {
   if (remoteControl) remoteControl.style.display = caps.antenna_remote_switch === false ? 'none' : '';
   setDisabled('antennaLocal', remoteSwitchDisabled);
   setDisabled('antennaRemote', remoteSwitchDisabled);
-  setDisabled('confirmAntennaRemote', remoteSwitchDisabled);
   if (remoteRequestPending) {
     qs('antennaLocal').title = 'Waiting for the previous LOCAL/REMOTE service request to finish.';
     qs('antennaRemote').title = qs('antennaLocal').title;
@@ -2425,9 +2416,15 @@ function applyCapabilities(data) {
     } else if (motionActive) {
       reason = `LOCAL/REMOTE switching is disabled while antenna motion is active (stage: ${manualState || 'unknown'}).`;
     }
-    remoteNotice.hidden = !reason;
-    remoteNotice.className = reason ? 'notice warn' : 'notice bad';
-    remoteNotice.textContent = reason;
+    if (reason) {
+      remoteNotice.hidden = false;
+      remoteNotice.className = 'notice warn';
+      remoteNotice.textContent = reason;
+    } else if (resultStatus !== 'success') {
+      remoteNotice.hidden = true;
+      remoteNotice.className = 'notice bad';
+      remoteNotice.textContent = '';
+    }
   }
   setDisabled('startTracking', liveGuarded || caps.target_tracking === false || qs('startTracking').disabled);
   setDisabled('runRsky', liveGuarded || caps.rsky === false);
@@ -2474,7 +2471,7 @@ async function api(action, params={}, pendingKind=null) {
       state.lastAntennaRemoteResult = {
         status: data.ok === true ? 'success' : 'error',
         remote: params.remote,
-        reason: data.ok === true ? '' : (data.reason || resultData.service_message || 'unknown error')
+        reason: data.reason || resultData.service_message || (data.ok === true ? '' : 'unknown error')
       };
     }
     const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
@@ -2711,6 +2708,7 @@ function closeObsChooser() {
 
 function renderStatus(data) {
   state.lastStatus = data || {};
+  restoreAntennaRemoteResult(state.lastStatus);
   const operation = deriveOperationState(state.lastStatus);
   // Store the freshly derived state before validation functions run, so a
   // just-finished external STOP/ABORT does not leave controls disabled by the
@@ -3201,10 +3199,8 @@ qs('chopperStatus').addEventListener('click', () => api('chopper_status'));
 qs('chopperAlarmReset').addEventListener('click', () => api('chopper_alarm_reset'));
 qs('chopperHome').addEventListener('click', () => api('chopper_home'));
 qs('chopperRecover').addEventListener('click', () => api('chopper_recover'));
-qs('antennaLocal').addEventListener('click', () => requestAntennaRemoteConfirmation(false));
-qs('antennaRemote').addEventListener('click', () => requestAntennaRemoteConfirmation(true));
-qs('confirmAntennaRemote').addEventListener('click', async () => await confirmAntennaRemoteRequest());
-qs('cancelAntennaRemote').addEventListener('click', cancelAntennaRemoteConfirmation);
+qs('antennaLocal').addEventListener('click', () => api('set_antenna_remote', {remote: false}));
+qs('antennaRemote').addEventListener('click', () => api('set_antenna_remote', {remote: true}));
 qs('runRsky').addEventListener('click', () => api('run_rsky', {n: qs('rskyN').value, integ: qs('rskyInteg').value, ch: qs('rskyCh').value}, 'rsky'));
 qs('runSkydip').addEventListener('click', () => runSkydipFromUi());
 qs('addObsLogComment').addEventListener('click', async () => {
