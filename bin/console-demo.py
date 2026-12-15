@@ -295,6 +295,7 @@ button.recovery-danger:hover:not(:disabled) { background:#6b2b36; border-color:r
 .compact-list { display: grid; gap: 6px; }
 .kv { display: grid; grid-template-columns: 142px 1fr; gap: 8px; color: var(--muted); }
 .kv b { color: var(--text); font-weight: 600; }
+.kv b.bad { color: var(--bad); }
 .log {
   height: 260px;
   overflow: auto;
@@ -921,6 +922,7 @@ summary { cursor: pointer; color: var(--muted); }
             <div class="compact-list" style="margin:12px 0">
               <div class="kv"><span>1.85 m LOCAL / REMOTE</span><b id="antennaRemoteStatus">unknown</b></div>
             </div>
+            <div class="notice bad" id="antennaRemoteError" hidden></div>
             <div class="notice warn">This shows the last DO output request. The physical switch state is not read back. Change mode only after antenna control and chopper motion have stopped.</div>
             <div class="actions">
               <button id="antennaLocal" class="secondary">LOCAL (Remote OFF)</button>
@@ -1248,6 +1250,7 @@ const state = {
   pendingOperation: null,
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
+  lastAntennaRemoteResult: null,
   demoObsBrowser: false,
   selectedObsPath: "",
   progressLaunch: {active: false, openedUrl: "", message: ""}
@@ -1742,10 +1745,35 @@ function updateChopperButtons(chopper) {
 function updateAntennaRemoteStatus(remoteStatus) {
   const status = remoteStatus || {};
   const remote = status.remote;
-  const label = remote === true ? 'REMOTE requested' : (remote === false ? 'LOCAL requested' : 'unknown');
+  const requestedLabel = remote === true ? 'REMOTE requested' : (remote === false ? 'LOCAL requested' : 'unknown');
   const confirmed = status.physical_state_confirmed === true;
+  const lastResult = state.lastAntennaRemoteResult || {};
+  const failed = lastResult.status === 'error';
+  const simulated = lastResult.status === 'simulated';
   const el = qs('antennaRemoteStatus');
-  if (el) el.textContent = `${label}${confirmed ? '' : ' (DO request only)'}`;
+  if (el) {
+    el.textContent = failed
+      ? `ERROR · last DO: ${requestedLabel}`
+      : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`);
+    el.classList.toggle('bad', failed);
+    el.title = failed ? String(lastResult.reason || 'Remote switch request failed') : '';
+  }
+  const errorEl = qs('antennaRemoteError');
+  if (errorEl) {
+    if (failed) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice bad';
+      errorEl.textContent = `Remote switch request failed: ${lastResult.reason || 'unknown error'}`;
+    } else if (simulated) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Dry run only: ${lastResult.reason || 'no DO output was written'}`;
+    } else {
+      errorEl.hidden = true;
+      errorEl.className = 'notice bad';
+      errorEl.textContent = '';
+    }
+  }
   setActionButtonCurrent('antennaLocal', remote === false, 'LOCAL (current request)', 'LOCAL (Remote OFF)');
   setActionButtonCurrent('antennaRemote', remote === true, 'REMOTE (current request)', 'REMOTE (Remote ON)');
 }
@@ -2368,6 +2396,22 @@ async function api(action, params={}, pendingKind=null) {
     data = {ok: false, action, reason: String(err && err.message ? err.message : err)};
   }
   state.lastActionResponse = data;
+  if (action === 'set_antenna_remote') {
+    const resultData = data.data && typeof data.data === 'object' ? data.data : {};
+    if (resultData.dry_run === true) {
+      state.lastAntennaRemoteResult = {
+        status: 'simulated',
+        reason: data.reason || 'no DO output was written'
+      };
+    } else {
+      state.lastAntennaRemoteResult = {
+        status: data.ok === true ? 'success' : 'error',
+        reason: data.ok === true ? '' : (data.reason || resultData.service_message || 'unknown error')
+      };
+    }
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+  }
   if (!data.ok || data.dry_run) {
     clearPendingOperation();
   }
