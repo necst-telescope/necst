@@ -1,4 +1,6 @@
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from neclib.devices import AntennaEncoder
 from necst_msgs.msg import CoordMsg
@@ -23,6 +25,40 @@ class AntennaEncoderController(DeviceNode):
         self.publisher = topic.antenna_encoder.publisher(self)
         self.unwrap_publisher = topic.antenna_az_unwrap_status.publisher(self)
         self.encoder = AntennaEncoder()
+        configured_devices = {
+            str(name).lower(): device
+            for name, device in self.encoder.items()
+            if name is not None
+        }
+        self._axis_encoders = None
+        self._encoder_read_pool = None
+        if all(axis in configured_devices for axis in ("az", "el")):
+            axis_encoders = {
+                axis: configured_devices[axis] for axis in ("az", "el")
+            }
+            ports = {
+                axis: getattr(getattr(device, "Config", None), "port", None)
+                for axis, device in axis_encoders.items()
+            }
+            if (
+                axis_encoders["az"] is not axis_encoders["el"]
+                and all(port is not None for port in ports.values())
+                and os.path.realpath(str(ports["az"]))
+                != os.path.realpath(str(ports["el"]))
+            ):
+                self._axis_encoders = axis_encoders
+                self._encoder_read_pool = ThreadPoolExecutor(
+                    max_workers=2, thread_name_prefix="antenna-encoder"
+                )
+                self.get_logger().info(
+                    "AZ and EL use separate ports; reading encoders in parallel"
+                )
+            else:
+                self.get_logger().info(
+                    "AZ and EL do not use distinct ports; keeping sequential encoder read"
+                )
+        else:
+            self.get_logger().info("Using combined encoder read")
         self.az_unwrap = AzUnwrapRuntime()
         self.az_unwrap_state_get_service = service.az_unwrap_state_get.service(
             self, self.get_az_unwrap_state
@@ -31,6 +67,31 @@ class AntennaEncoderController(DeviceNode):
             self, self.set_az_unwrap_state
         )
         self.create_timer(1 / config.antenna_enc_frequency, self.stream)
+
+    def destroy_node(self):
+        if self._encoder_read_pool is not None:
+            self._encoder_read_pool.shutdown(wait=True)
+        super().destroy_node()
+
+    def _read_encoder_values(self):
+        if self._encoder_read_pool is None:
+            return self.encoder.get_reading()
+
+        futures = {
+            axis: self._encoder_read_pool.submit(device.get_reading)
+            for axis, device in self._axis_encoders.items()
+        }
+        readings = {}
+        error = None
+        for axis, future in futures.items():
+            try:
+                readings[axis] = future.result()
+            except Exception as exc:
+                if error is None:
+                    error = exc
+        if error is not None:
+            raise error
+        return readings
 
     def get_az_unwrap_state(self, _request, response):
         """Return Az unwrap state from the encoder node process."""
@@ -103,7 +164,7 @@ class AntennaEncoderController(DeviceNode):
 
     def stream(self) -> None:
         record_time = time.time()
-        readings = self.encoder.get_reading()
+        readings = self._read_encoder_values()
         raw_az = readings["az"].to_value("deg").item()
         el = readings["el"].to_value("deg").item()
         try:
