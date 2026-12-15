@@ -442,6 +442,21 @@ def run_smoke_test(
     items.extend(status_items)
     raw["status"] = raw_status
 
+    try:
+        sync = _json_request(base_url, "/api/time-sync", timeout=timeout)
+        raw["time_sync"] = sync
+        valid = sync.get("enabled") is False or (
+            sync.get("enabled") is True
+            and sync.get("status") in {"ok", "warn", "bad", "unknown"}
+            and isinstance(sync.get("hosts"), list)
+        )
+        items.append(_item(
+            "time_sync_endpoint", valid,
+            "NTP health response valid" if valid else "Invalid NTP health response",
+        ))
+    except Exception as exc:
+        items.append(_item("time_sync_endpoint", False, f"/api/time-sync failed: {exc}"))
+
     self_items, raw_self = _check_self_check(base_url, timeout)
     items.extend(self_items)
     raw["self_check"] = raw_self

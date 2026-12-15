@@ -1270,6 +1270,7 @@ const state = {
   liveActions: {guarded: false, enabled: false},
   lastSelfCheck: null,
   lastStatus: null,
+  timeSync: null,
   pendingOperation: null,
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
@@ -2066,16 +2067,36 @@ function healthClass(value) {
   if (text === 'DEGRADED' || text === 'UNKNOWN') return 'warn';
   return 'info';
 }
+function ntpHealthHtml(payload) {
+  const enabled = payload?.enabled !== false;
+  const statusLabel = value => ({ok:'OK', warn:'WARN', bad:'NG', unknown:'UNKNOWN'}[value] || 'UNKNOWN');
+  const statusClass = label => ({OK:'ok', WARN:'warn', NG:'bad', UNKNOWN:'warn', OFF:'info'}[label] || 'warn');
+  const label = enabled ? statusLabel(payload?.status) : 'OFF';
+  const badge = `<span class="badge ${statusClass(label)}">NTP: ${label}</span>`;
+  if (!enabled) return {badge, details:'<div class="node-health-note">NTP monitoring is disabled.</div>'};
+  const hosts = Array.isArray(payload?.hosts) ? payload.hosts : [];
+  const rows = hosts.map(host => {
+    const mark = statusLabel(host.status);
+    const offset = typeof host.offset_ms === 'number' && Number.isFinite(host.offset_ms) ? `${host.offset_ms.toFixed(3)} ms` : '—';
+    const info = [host.host, host.method, offset, host.source ? `source: ${host.source}` : '', host.reason].filter(Boolean).join(' / ');
+    return `<div class="node-health-row"><span class="badge ${statusClass(mark)}">${mark}</span><b>${escapeHtml(host.name || host.host || 'host')}</b><span class="name">${escapeHtml(info)}</span></div>`;
+  }).join('');
+  const checked = typeof payload?.checked_at_unix === 'number' && Number.isFinite(payload.checked_at_unix) ? new Date(payload.checked_at_unix * 1000).toISOString() : '';
+  const summary = escapeHtml(payload?.summary || 'Waiting for NTP health');
+  return {badge, details:`<b>NTP / Time sync</b><div class="node-health-note">${summary}${checked ? ` / Last checked: ${escapeHtml(checked)}` : ''}</div>${rows}`};
+}
 function renderNodeHealth(payload) {
   const box = qs('nodeHealthBox');
   const summary = qs('nodeHealthSummary');
   const details = qs('nodeHealthDetails');
   if (!box || !summary || !details) return;
+  const ntp = ntpHealthHtml(state.timeSync);
+  box.hidden = false;
   if (!payload || payload.enabled !== true) {
-    box.hidden = true;
+    summary.innerHTML = ntp.badge;
+    details.innerHTML = ntp.details;
     return;
   }
-  box.hidden = false;
   const system = payload.system || 'UNKNOWN';
   const manual = payload.manual_mount || 'UNKNOWN';
   const observation = payload.observation || 'UNKNOWN';
@@ -2086,6 +2107,7 @@ function renderNodeHealth(payload) {
     `<span class="badge ${healthClass(system)}">Node Health: ${escapeHtml(system)}</span>`,
     `<span class="badge ${healthClass(manual)}">Manual mount: ${escapeHtml(manual)}</span>`,
     `<span class="badge ${healthClass(observation)}">Observation: ${escapeHtml(observation)}</span>`,
+    ntp.badge,
     `<span class="node-health-note">${escapeHtml(missingText)}</span>`
   ].join('');
   const rows = Array.isArray(payload.nodes) ? payload.nodes : [];
@@ -2101,7 +2123,7 @@ function renderNodeHealth(payload) {
   const warningHtml = Array.isArray(payload.config_warnings) && payload.config_warnings.length ? `<div class="node-health-note">Config warning: ${escapeHtml(payload.config_warnings.join('; '))}</div>` : '';
   const checkedHtml = payload.last_checked_utc ? `<div class="node-health-note">Last checked: ${escapeHtml(payload.last_checked_utc)} / poll ${escapeHtml(payload.poll_interval_sec ?? '')} sec</div>` : '';
   const noteHtml = payload.note ? `<div class="node-health-note">${escapeHtml(payload.note)}</div>` : '';
-  details.innerHTML = `${errorHtml}${warningHtml}${rowHtml}${checkedHtml}${noteHtml}`;
+  details.innerHTML = `${errorHtml}${warningHtml}${rowHtml}${checkedHtml}${noteHtml}${ntp.details}`;
 }
 
 function parseProcessTime(p) {
@@ -2515,6 +2537,18 @@ function renderStatusRefreshError(err) {
   applyOperationUi(op);
   const badges = qs('statusBadges');
   if (badges) badges.innerHTML = `<span class="badge bad">Status refresh failed</span> <span class="badge warn">display may be stale</span>`;
+}
+async function refreshTimeSync() {
+  try {
+    const resp = await fetch('/api/time-sync', {cache:'no-store'});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    state.timeSync = await resp.json();
+  } catch (err) {
+    state.timeSync = {enabled:true, status:'unknown', summary:'NTP health request failed'};
+  } finally {
+    renderNodeHealth(state.lastStatus?.node_health);
+    setTimeout(refreshTimeSync, 5000);
+  }
 }
 async function refresh() {
   try {
@@ -3313,7 +3347,7 @@ function getStatusRefreshMs() {
   return Math.max(200, Math.round(raw));
 }
 const statusRefreshMs = getStatusRefreshMs();
-setupFormPersistence(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs);
+setupFormPersistence(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs); refreshTimeSync();
 </script>
 </body>
 </html>
@@ -4055,6 +4089,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - stdlib API name
         if self.path in {"/", "/index.html"}:
             self._send_html()
+            return
+        if self.path == "/api/time-sync":
+            self._send_json({
+                "enabled": True,
+                "status": "ok",
+                "summary": "Demo only: time sync OK, 2/2 OK",
+                "checked_at_unix": time.time(),
+                "hosts": [
+                    {"name": "localhost", "status": "ok", "offset_ms": 0.12, "method": "chrony", "reason": "simulated"},
+                    {"name": "xffts", "status": "ok", "offset_ms": 0.38, "method": "ntpq", "reason": "simulated"},
+                ],
+            })
             return
         if self.path == "/api/status":
             with self.server.lock:

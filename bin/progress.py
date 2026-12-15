@@ -5803,7 +5803,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
             if parsed.path == "/api/health":
                 _json_response(
                     self,
-                    {"ok": True, "root": str(root), "server_time_unix": time.time()},
+                    {
+                        "ok": True,
+                        "root": str(root),
+                        "server_time_unix": time.time(),
+                        "time_sync": (
+                            time_sync.snapshot()
+                            if time_sync is not None
+                            else {"enabled": False}
+                        ),
+                    },
                 )
                 return
             _json_response(
