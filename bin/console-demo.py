@@ -156,6 +156,25 @@ small { color: var(--faint); }
 .node-health-row .name { overflow-wrap: anywhere; word-break: break-word; color: var(--faint); }
 .node-health-note { color: var(--faint); overflow-wrap: anywhere; word-break: break-word; }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.header.compact .header-inner {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 4px 10px;
+}
+.header.compact .title h1 { font-size: 14px; }
+.header.compact .title .subtitle { display: none; }
+.header.compact .status-line {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  margin-top: 3px;
+  padding-bottom: 2px;
+}
+.header.compact .status-line .badge { min-height: 20px; padding: 2px 6px; font-size: 10px; }
+.header.compact .node-health { display: none; }
+.header.compact .header-actions { gap: 4px; }
+.header.compact .header-actions button { min-height: 34px; padding: 6px 8px; font-size: 12px; }
+.header.compact .stop-button { width: auto; min-width: 72px; }
 .badge {
   display: inline-flex;
   align-items: center;
@@ -698,6 +717,7 @@ summary { cursor: pointer; color: var(--muted); }
 
 @media (max-width: 1050px) {
   .header-inner { grid-template-columns: 1fr; }
+  .header.compact .header-inner { grid-template-columns: minmax(0, 1fr) auto; }
   .main-grid { grid-template-columns: 1fr; }
   .card.sticky { position: static; }
   .run-bar { position: static; grid-template-columns: 1fr; }
@@ -707,11 +727,12 @@ summary { cursor: pointer; color: var(--muted); }
   .launcher-failure .failure-actions { justify-content: flex-start; }
   .row, .row3 { grid-template-columns: 1fr; }
   .stop-button { width: 100%; }
+  .header.compact .stop-button { width: auto; }
 }
 </style>
 </head>
 <body>
-<header class="header">
+<header class="header" id="consoleHeader">
   <div class="header-inner">
     <div class="header-main">
       <div class="title">
@@ -925,8 +946,8 @@ summary { cursor: pointer; color: var(--muted); }
             <div class="notice bad" id="antennaRemoteError" hidden></div>
             <div class="notice warn">This shows the last DO output request. The physical switch state is not read back. Change mode only after antenna control and chopper motion have stopped.</div>
             <div class="actions">
-              <button id="antennaLocal" class="secondary">LOCAL (Remote OFF)</button>
-              <button id="antennaRemote" class="secondary">REMOTE (Remote ON)</button>
+              <button id="antennaLocal" class="secondary" type="button">LOCAL (Remote OFF)</button>
+              <button id="antennaRemote" class="secondary" type="button">REMOTE (Remote ON)</button>
             </div>
           </div>
           <div class="row">
@@ -3270,6 +3291,23 @@ qs('runtimeProcesses').addEventListener('click', async (ev) => {
   if (confirm(`Force-kill local launcher pid=${pid}?\n\nUse only when this local launcher is stuck and hardware is already confirmed safe.\n\nThis does NOT send telescope STOP, recorder STOP, or XFFTS STOP.`)) await api('terminate_process', {pid});
 });
 qs('openProgress').addEventListener('click', launchOrOpenProgress);
+function updateConsoleHeaderDensity() {
+  const header = qs('consoleHeader');
+  if (!header) return;
+  const compact = header.classList.contains('compact');
+  const shouldCompact = compact ? window.scrollY >= 60 : window.scrollY > 450;
+  if (shouldCompact === compact) return;
+  const oldHeight = header.getBoundingClientRect().height;
+  header.classList.toggle('compact', shouldCompact);
+  const newHeight = header.getBoundingClientRect().height;
+  if (shouldCompact && newHeight < oldHeight) {
+    // Keep the visible page content in place as the sticky header shrinks.
+    window.scrollBy(0, oldHeight - newHeight);
+  }
+}
+window.addEventListener('scroll', updateConsoleHeaderDensity, {passive: true});
+window.addEventListener('resize', updateConsoleHeaderDensity);
+updateConsoleHeaderDensity();
 function getStatusRefreshMs() {
   const cfg = window.NECST_CONSOLE_CONFIG || {};
   const raw = Number(cfg.statusRefreshMs ?? cfg.status_refresh_ms ?? 1000);
