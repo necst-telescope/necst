@@ -1,9 +1,11 @@
+import json
 import time
 
 from neclib.devices import AntennaMotor as AntennaMotorDevice
 from necst_msgs.msg import TimedAzElFloat64, TimedAzElInt64
+from std_srvs.srv import SetBool
 
-from ... import config, namespace, topic
+from ... import config, namespace, service, topic
 from ...core import DeviceNode
 
 
@@ -19,7 +21,11 @@ class AntennaMotor(DeviceNode):
             "speed": topic.antenna_motor_speed.publisher(self),
             "step": topic.antenna_motor_step.publisher(self),
         }
+        self.remote_switch_enabled = False
+        self.remote_status_publisher = None
+        self.antenna_controlled = False
         topic.antenna_speed_cmd.subscription(self, self.speed_command)
+        topic.antenna_control_status.subscription(self, self.control_status)
         self.create_timer(1 / 10, self.stream_speed)
         self.create_timer(1 / 10, self.stream_step)
         self.create_timer(5, self.check_command)
@@ -27,8 +33,68 @@ class AntennaMotor(DeviceNode):
         self.last_cmd_time = time.time()
 
         self.motor = AntennaMotorDevice()
+        self.remote_switch_enabled = bool(
+            getattr(self.motor, "remote_switch_enabled", False)
+            and not getattr(config, "simulator", False)
+        )
+        if self.remote_switch_enabled:
+            self.remote_status_publisher = topic.antenna_remote_status.publisher(self)
+            service.antenna_remote.service(self, self.set_remote)
+            self._publish_remote_status()
+            self.create_timer(1.0, self._publish_remote_status)
+
+    def _publish_remote_status(self) -> None:
+        if self.remote_status_publisher is None:
+            return
+        remote = bool(getattr(self.motor, "remote_enabled", False))
+        message = topic.String(
+            data=json.dumps(
+                {
+                    "remote": remote,
+                    "state": "remote_on_requested" if remote else "remote_off_requested",
+                    "physical_state_confirmed": False,
+                    "time_unix": time.time(),
+                },
+                separators=(",", ":"),
+            )
+        )
+        self.remote_status_publisher.publish(message)
+
+    def control_status(self, msg) -> None:
+        self.antenna_controlled = bool(getattr(msg, "controlled", False))
+
+    def set_remote(self, request: SetBool.Request, response: SetBool.Response):
+        if not self.remote_switch_enabled:
+            response.success = False
+            response.message = "Remote switch is disabled by the active site config"
+            return response
+
+        requested = bool(request.data)
+        current = bool(getattr(self.motor, "remote_enabled", False))
+        if requested != current and self.antenna_controlled:
+            response.success = False
+            response.message = "Stop antenna control before changing Remote mode"
+            return response
+
+        try:
+            self.motor.set_remote(requested)
+            self._publish_remote_status()
+        except Exception as exc:
+            response.success = False
+            response.message = f"Remote output request failed: {exc}"
+            self.logger.error(response.message)
+            return response
+
+        response.success = True
+        response.message = (
+            f"Remote {'ON' if requested else 'OFF'} DO vector written; "
+            "physical switch state is not read back"
+        )
+        return response
 
     def check_command(self) -> None:
+        if self.remote_switch_enabled and not self.motor.remote_enabled:
+            return
         timelimit = config.antenna_command_offset_sec
         if time.time() - self.last_cmd_time > timelimit:
             self.motor.set_speed(0, "az")
@@ -39,6 +105,8 @@ class AntennaMotor(DeviceNode):
             )
 
     def speed_command(self, msg: TimedAzElFloat64) -> None:
+        if self.remote_switch_enabled and not self.motor.remote_enabled:
+            return
         # now = time.time()
         # if msg.time < now - 0.1:
         #     return
