@@ -1,0 +1,82 @@
+/*
+ * NECST web GUI theme on top of Web Awesome (dark).
+ * Source of truth for the design: Figma "NECST — Console & Progress UI redesign", v4 frames.
+ * Load order: vendor/webawesome-3.16.0/styles/webawesome.css, then this file.
+ */
+
+:root,
+.wa-dark {
+  /* surfaces */
+  --necst-page: #111317;
+  --necst-surface: #1b1e23;
+  --necst-surface-2: #22262c;
+  --necst-field: #15171b;
+  --necst-border: #343941;
+
+  /* text */
+  --necst-text: #eef0f3;
+  --necst-text-quiet: #999fae;
+
+  /* status (quiet fill / loud text / border) */
+  --necst-brand: #0071ec;
+  --necst-brand-text: #8cc2ff;
+  --necst-brand-quiet: #122b4f;
+  --necst-success-text: #73db99;
+  --necst-success-quiet: #123826;
+  --necst-warning-text: #fac759;
+  --necst-warning-quiet: #42300d;
+  --necst-warning-border: #805e1a;
+  --necst-danger: #d5333c;
+  --necst-danger-text: #ff8c91;
+  --necst-danger-quiet: #4d1419;
+  --necst-danger-border: #8c2e36;
+
+  /* type scale (enlarged per user request, 2026-12-15) */
+  --necst-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --necst-fs-label: 13px; /* small labels, captions */
+  --necst-fs-body: 14px; /* key names, hints */
+  --necst-fs-value: 15px; /* values, inputs, buttons */
+  --necst-fs-title: 16px; /* card titles */
+  --necst-fs-stat: 28px; /* status tiles */
+  --necst-fs-big: 32px; /* hero numbers, encoder Az/El */
+
+  --necst-radius-card: 12px;
+  --necst-radius-control: 6px;
+
+  /* map Web Awesome tokens onto NECST palette */
+  --wa-font-family-body: var(--necst-font);
+  --wa-font-family-heading: var(--necst-font);
+  --wa-color-surface-default: var(--necst-surface);
+  --wa-color-surface-raised: var(--necst-surface-2);
+  --wa-color-surface-lowered: var(--necst-page);
+  --wa-color-surface-border: var(--necst-border);
+  --wa-color-text-normal: var(--necst-text);
+  --wa-color-text-quiet: var(--necst-text-quiet);
+  --wa-border-radius-m: var(--necst-radius-control);
+  --wa-border-radius-l: var(--necst-radius-card);
+}
+
+html,
+body {
+  background: var(--necst-page);
+  color: var(--necst-text);
+  font-family: var(--necst-font);
+  font-size: var(--necst-fs-body);
+}
+
+/* Status colour rules: red = stopped / safety, amber = attention but continuing. */
+.necst-card--danger {
+  --necst-card-border: var(--necst-danger-border);
+}
+.necst-card--warning {
+  --necst-card-border: var(--necst-warning-border);
+}
+.necst-text--danger {
+  color: var(--necst-danger-text);
+}
+.necst-text--warning {
+  color: var(--necst-warning-text);
+}
+.necst-text--quiet {
+  color: var(--necst-text-quiet);
+}

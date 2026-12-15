@@ -29,10 +29,19 @@ def get_executor_entrypoints() -> List[str]:
 executor_entrypoints = get_executor_entrypoints()
 
 
+def get_web_static_files() -> List[str]:
+    """List bundled web GUI assets (Web Awesome, NECST theme) for package_data."""
+    root = Path(__file__).parent / package_name / "web"
+    return [
+        str(p.relative_to(root)) for p in (root / "static").rglob("*") if p.is_file()
+    ]
+
+
 setup(
     name=package_name,
     version="4.0.20",
     packages=find_packages(),
+    package_data={f"{package_name}.web": get_web_static_files()},
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
