@@ -233,13 +233,13 @@ def _capabilities_from_config(
     if not bool(chopper.get("available")):
         caps["chopper_move"] = False
         caps["chopper_maintenance"] = False
-    antenna = (
-        config.get("antenna")
-        if isinstance(config.get("antenna"), Mapping)
+    antenna_motor = (
+        config.get("antenna_motor")
+        if isinstance(config.get("antenna_motor"), Mapping)
         else {}
     )
     remote_switch_enabled = bool(
-        antenna.get("remote_switch_enabled", False)
+        antenna_motor.get("remote_switch_enabled", False)
     ) and not bool(config.get("simulator", False))
     # A console capability override may disable this action, but may not enable
     # it when the device config does not explicitly opt in.
