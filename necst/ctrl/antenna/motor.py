@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 from neclib.devices import AntennaMotor as AntennaMotorDevice
@@ -70,9 +71,21 @@ class AntennaMotor(DeviceNode):
             return response
 
         requested = bool(request.data)
+        mode = "REMOTE" if requested else "LOCAL"
+        vector = [1, 1, 0, 0] if requested else [0, 0, 0, 0]
+        pid = os.getpid()
+        cached_before = bool(getattr(self.motor, "remote_enabled", False))
+        self.logger.info(
+            f"Remote switch service request received: mode={mode}, "
+            f"DO={vector}, cached_before={cached_before}, pid={pid}"
+        )
         if self.antenna_controlled:
             response.success = False
             response.message = "Stop antenna control before requesting Remote mode"
+            self.logger.warning(
+                f"Remote switch request rejected: mode={mode}, "
+                f"reason=antenna_controlled, pid={pid}"
+            )
             return response
 
         try:
@@ -81,13 +94,19 @@ class AntennaMotor(DeviceNode):
         except Exception as exc:
             response.success = False
             response.message = f"Remote output request failed: {exc}"
-            self.logger.error(response.message)
+            self.logger.error(f"{response.message}; mode={mode}, pid={pid}")
             return response
 
         response.success = True
         response.message = (
             f"Remote {'ON' if requested else 'OFF'} DO vector written; "
             "physical switch state is not read back"
+        )
+        cached_after = bool(getattr(self.motor, "remote_enabled", False))
+        self.logger.info(
+            f"Remote switch service request completed: mode={mode}, "
+            f"DO={vector}, cached_after={cached_after}, "
+            f"physical_state_confirmed=False, pid={pid}"
         )
         return response
 
