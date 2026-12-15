@@ -1750,12 +1750,17 @@ function updateAntennaRemoteStatus(remoteStatus) {
   const lastResult = state.lastAntennaRemoteResult || {};
   const failed = lastResult.status === 'error';
   const simulated = lastResult.status === 'simulated';
+  const pending = lastResult.status === 'pending';
+  const requestedMode = lastResult.remote === true ? 'REMOTE' : 'LOCAL';
   const el = qs('antennaRemoteStatus');
   if (el) {
     el.textContent = failed
-      ? `ERROR · last DO: ${requestedLabel}`
-      : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`);
+      ? `ERROR requesting ${requestedMode} · last DO: ${requestedLabel}`
+      : (pending
+        ? `REQUESTING ${lastResult.remote === true ? 'REMOTE' : 'LOCAL'}...`
+        : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`));
     el.classList.toggle('bad', failed);
+    el.classList.toggle('warn', pending);
     el.title = failed ? String(lastResult.reason || 'Remote switch request failed') : '';
   }
   const errorEl = qs('antennaRemoteError');
@@ -1763,11 +1768,15 @@ function updateAntennaRemoteStatus(remoteStatus) {
     if (failed) {
       errorEl.hidden = false;
       errorEl.className = 'notice bad';
-      errorEl.textContent = `Remote switch request failed: ${lastResult.reason || 'unknown error'}`;
+      errorEl.textContent = `${requestedMode} request failed: ${lastResult.reason || 'unknown error'}`;
     } else if (simulated) {
       errorEl.hidden = false;
       errorEl.className = 'notice warn';
       errorEl.textContent = `Dry run only: ${lastResult.reason || 'no DO output was written'}`;
+    } else if (pending) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Waiting for the ${requestedMode} service response. The DO output has not been confirmed.`;
     } else {
       errorEl.hidden = true;
       errorEl.className = 'notice bad';
@@ -2357,12 +2366,16 @@ function applyCapabilities(data) {
   setDisabled('chopperRecover', maintDisabled);
   const manualState = String(data.manual_state || '').trim().toLowerCase();
   const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
-  const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive;
+  const remoteRequestPending = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending';
+  const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive || remoteRequestPending;
   const remoteControl = qs('antennaRemoteControl');
   if (remoteControl) remoteControl.style.display = caps.antenna_remote_switch === false ? 'none' : '';
   setDisabled('antennaLocal', remoteSwitchDisabled);
   setDisabled('antennaRemote', remoteSwitchDisabled);
-  if (motionActive) {
+  if (remoteRequestPending) {
+    qs('antennaLocal').title = 'Waiting for the previous LOCAL/REMOTE service request to finish.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (motionActive) {
     qs('antennaLocal').title = 'Stop antenna control and wait until motion is idle before changing Remote mode.';
     qs('antennaRemote').title = qs('antennaLocal').title;
   } else {
@@ -2384,6 +2397,12 @@ async function api(action, params={}, pendingKind=null) {
     const pendingDetails = (typeof pendingKind === 'object') ? pendingKind : {kind: pendingKind};
     beginPendingOperation(pendingDetails.kind, action, pendingDetails);
   }
+  if (action === 'set_antenna_remote') {
+    state.lastAntennaRemoteResult = {status: 'pending', remote: params.remote};
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
+  }
   let data;
   try {
     const resp = await fetch('/api/action', {
@@ -2401,16 +2420,19 @@ async function api(action, params={}, pendingKind=null) {
     if (resultData.dry_run === true) {
       state.lastAntennaRemoteResult = {
         status: 'simulated',
+        remote: params.remote,
         reason: data.reason || 'no DO output was written'
       };
     } else {
       state.lastAntennaRemoteResult = {
         status: data.ok === true ? 'success' : 'error',
+        remote: params.remote,
         reason: data.ok === true ? '' : (data.reason || resultData.service_message || 'unknown error')
       };
     }
     const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
     updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
   }
   if (!data.ok || data.dry_run) {
     clearPendingOperation();
