@@ -917,6 +917,16 @@ summary { cursor: pointer; color: var(--muted); }
             <b>Mount Az/El means mechanical mount angle.</b>
             <span>Az=360 is not automatically treated as Az=0. Invalid inputs are not sent, and the reason is shown.</span>
           </div>
+          <div id="antennaRemoteControl">
+            <div class="compact-list" style="margin:12px 0">
+              <div class="kv"><span>1.85 m LOCAL / REMOTE</span><b id="antennaRemoteStatus">unknown</b></div>
+            </div>
+            <div class="notice warn">This shows the last DO output request. The physical switch state is not read back. Change mode only after antenna control and chopper motion have stopped.</div>
+            <div class="actions">
+              <button id="antennaLocal" class="secondary">LOCAL (Remote OFF)</button>
+              <button id="antennaRemote" class="secondary">REMOTE (Remote ON)</button>
+            </div>
+          </div>
           <div class="row">
             <div class="field">
               <label for="mountAz" title="Mechanical mount Azimuth in degrees. Valid range comes from the active site TOML, not from the GUI.">Command mount Az [deg]</label>
@@ -1729,6 +1739,17 @@ function updateChopperButtons(chopper) {
   if (outButton) outButton.title = isOut ? 'Current chopper state is OUT.' : 'Move chopper to OUT.';
 }
 
+function updateAntennaRemoteStatus(remoteStatus) {
+  const status = remoteStatus || {};
+  const remote = status.remote;
+  const label = remote === true ? 'REMOTE requested' : (remote === false ? 'LOCAL requested' : 'unknown');
+  const confirmed = status.physical_state_confirmed === true;
+  const el = qs('antennaRemoteStatus');
+  if (el) el.textContent = `${label}${confirmed ? '' : ' (DO request only)'}`;
+  setActionButtonCurrent('antennaLocal', remote === false, 'LOCAL (current request)', 'LOCAL (Remote OFF)');
+  setActionButtonCurrent('antennaRemote', remote === true, 'REMOTE (current request)', 'REMOTE (Remote ON)');
+}
+
 function basenameFromPath(path) {
   const s = String(path || '').trim().replace(/\/+$/, '');
   if (!s) return '';
@@ -2306,6 +2327,20 @@ function applyCapabilities(data) {
   setDisabled('chopperAlarmReset', maintDisabled);
   setDisabled('chopperHome', maintDisabled);
   setDisabled('chopperRecover', maintDisabled);
+  const manualState = String(data.manual_state || '').trim().toLowerCase();
+  const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
+  const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive;
+  const remoteControl = qs('antennaRemoteControl');
+  if (remoteControl) remoteControl.style.display = caps.antenna_remote_switch === false ? 'none' : '';
+  setDisabled('antennaLocal', remoteSwitchDisabled);
+  setDisabled('antennaRemote', remoteSwitchDisabled);
+  if (motionActive) {
+    qs('antennaLocal').title = 'Stop antenna control and wait until motion is idle before changing Remote mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else {
+    qs('antennaLocal').title = 'Write the Remote OFF vector [0, 0, 0, 0].';
+    qs('antennaRemote').title = 'Write the Remote ON vector [1, 1, 0, 0].';
+  }
   setDisabled('startTracking', liveGuarded || caps.target_tracking === false || qs('startTracking').disabled);
   setDisabled('runRsky', liveGuarded || caps.rsky === false);
   setDisabled('runSkydip', liveGuarded || caps.skydip === false);
@@ -2639,6 +2674,7 @@ function renderStatus(data) {
   qs('chopperPos').textContent = data.chopper.position;
   qs('chopperAge').textContent = data.chopper.age || 'live demo';
   updateChopperButtons(data.chopper || {});
+  updateAntennaRemoteStatus((data.live_telemetry || {}).antenna_remote_status || {});
   updateObservationOutputBox(data);
   qs('stopTracking').disabled = data.manual_state !== 'tracking';
   if (['rsky', 'skydip', 'calibration'].includes(operation.kind)) {
@@ -3052,6 +3088,16 @@ qs('chopperStatus').addEventListener('click', () => api('chopper_status'));
 qs('chopperAlarmReset').addEventListener('click', () => api('chopper_alarm_reset'));
 qs('chopperHome').addEventListener('click', () => api('chopper_home'));
 qs('chopperRecover').addEventListener('click', () => api('chopper_recover'));
+qs('antennaLocal').addEventListener('click', async () => {
+  if (confirm('Request LOCAL mode? This writes [0, 0, 0, 0] to DO1..DO4.')) {
+    await api('set_antenna_remote', {remote: false});
+  }
+});
+qs('antennaRemote').addEventListener('click', async () => {
+  if (confirm('Request REMOTE mode? This writes [1, 1, 0, 0] to DO1..DO4.')) {
+    await api('set_antenna_remote', {remote: true});
+  }
+});
 qs('runRsky').addEventListener('click', () => api('run_rsky', {n: qs('rskyN').value, integ: qs('rskyInteg').value, ch: qs('rskyCh').value}, 'rsky'));
 qs('runSkydip').addEventListener('click', () => runSkydipFromUi());
 qs('addObsLogComment').addEventListener('click', async () => {
