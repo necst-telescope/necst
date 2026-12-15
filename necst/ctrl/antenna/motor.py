@@ -70,10 +70,9 @@ class AntennaMotor(DeviceNode):
             return response
 
         requested = bool(request.data)
-        current = bool(getattr(self.motor, "remote_enabled", False))
-        if requested != current and self.antenna_controlled:
+        if self.antenna_controlled:
             response.success = False
-            response.message = "Stop antenna control before changing Remote mode"
+            response.message = "Stop antenna control before requesting Remote mode"
             return response
 
         try:
