@@ -200,7 +200,7 @@ wa-badge.mono { font-family: var(--mono); }
 .mode-callout { margin: 0; }
 
 /* status tiles */
-.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 .tile { border: 1px solid var(--necst-border); border-radius: var(--necst-radius-card); background: var(--necst-surface); padding: 14px 16px 16px; min-width: 0; }
 .tile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
 .tile-value { font-size: var(--necst-fs-stat); font-weight: 700; line-height: 1.2; margin-top: 4px; overflow-wrap: anywhere; }
@@ -233,7 +233,20 @@ wa-badge.mono { font-family: var(--mono); }
 .node-health-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
 
 /* main two columns */
-.main-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.main-grid { --console-left: 59%; display: grid; grid-template-columns: minmax(360px, var(--console-left)) 16px minmax(360px, 1fr); gap: 0; align-items: start; }
+/* Drag handle between the two columns (pointer, double-click to reset, arrow keys). */
+.col-splitter { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.col-splitter::before { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
+.col-splitter:hover::before, .col-splitter:focus-visible::before, .col-splitter.dragging::before { background: var(--necst-brand); }
+body.col-resizing { cursor: col-resize; user-select: none; }
+/* One vertical rhythm for every card and tab panel: 12px between blocks,
+   6px for a caption that belongs to the field just above it. */
+.main-grid wa-card::part(body), wa-tab-panel > div { display: flex; flex-direction: column; gap: 12px; }
+wa-tab-panel::part(base) { padding: 14px 0 0; }
+.main-grid wa-card > :not([slot]), wa-tab-panel > div > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.main-grid wa-card > .obs-full-path, wa-tab-panel > div > .limit-line, wa-tab-panel > div > small { margin-top: -6px !important; }
+/* Empty status/notice boxes must not add an extra gap. */
+.main-grid wa-card > div:empty, wa-tab-panel > div > div:empty { display: none; }
 .col { display: grid; gap: 16px; align-items: start; min-width: 0; }
 
 /* cards */
@@ -280,7 +293,7 @@ wa-card.op-attention { --necst-card-border: var(--necst-danger-border); }
 .run-actions { display: flex; gap: 8px; align-items: center; }
 #startObs::part(label)::before { content: "\25B6"; font-size: 11px; margin-right: 8px; }
 .obs-file-line { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
-.obs-full-path { color: var(--necst-text-quiet); font-family: var(--mono); font-size: var(--necst-fs-label); overflow-x: auto; white-space: nowrap; margin-top: 4px; }
+.obs-full-path { color: var(--necst-text-quiet); font-family: var(--mono); font-size: var(--necst-fs-label); overflow-x: auto; white-space: nowrap; }
 .obs-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
 .obs-check-row .grow { flex: 1 1 auto; }
 .obs-output-dir { display: none; margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--necst-border); border-radius: 8px; background: var(--necst-field); }
@@ -319,7 +332,7 @@ wa-tab-group { --indicator-color: var(--necst-brand-text); --track-color: var(--
 wa-tab { font-size: var(--necst-fs-value); }
 wa-tab::part(base) { padding: 0.7em 1em; }
 wa-tab-panel { --padding: 14px 0 0; }
-.limit-line { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); margin: -4px 0 4px; }
+.limit-line { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
 .remote-summary { display: inline-flex; align-items: center; gap: 12px; }
 .subgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .row > *, .row3 > *, .subgrid > *, .obs-file-line > * { min-width: 0; }
@@ -431,7 +444,8 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
   .authority { text-align: left; }
   .page { padding: 14px; }
   .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .main-grid { grid-template-columns: 1fr; }
+  .main-grid { grid-template-columns: 1fr; gap: 16px; }
+  .col-splitter { display: none; }
   .row, .row3, .subgrid, .encoders { grid-template-columns: 1fr; }
   .encoders { grid-template-columns: 1fr 1fr; }
   .run-bar { grid-template-columns: 1fr; }
@@ -533,7 +547,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
     <div class="node-health-details" id="nodeHealthDetails"></div>
   </wa-details>
 
-  <div class="main-grid">
+  <div class="main-grid" id="mainGrid">
     <div class="col">
       <wa-card class="card" id="observationCard" with-header>
         <div slot="header" class="card-head">
@@ -601,7 +615,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
           </div>
         </wa-details>
 
-        <wa-details id="obsPreviewDetails" summary="Preview selected obs file" style="margin-top:10px">
+        <wa-details id="obsPreviewDetails" summary="Preview selected obs file">
           <wa-textarea value="" id="obsPreview" label="Preview text" rows="8" resize="vertical" spellcheck="false" placeholder="Select a NECST-side obs file to preview the exact file that Check/Dry run/Start will use." title="NECST-side preview. The Start button uses the same computed run path."></wa-textarea>
           <small id="previewInfo">Preview: empty</small>
         </wa-details>
@@ -649,7 +663,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
         </div>
         <div id="obsLogLast" class="obslog-last">No observation-log row yet.</div>
         <div id="obsLogWarning" class="obslog-warning"></div>
-        <wa-details id="obsLogRecentDetails" summary="Recent CSV rows" style="margin-top:10px">
+        <wa-details id="obsLogRecentDetails" summary="Recent CSV rows">
           <div id="obsLogRecent" class="obslog-recent">No rows.</div>
         </wa-details>
       </wa-card>
@@ -663,6 +677,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
       </wa-card>
     </div>
 
+    <div class="col-splitter" id="colSplitter" role="separator" aria-orientation="vertical" aria-label="Resize columns" aria-valuemin="30" aria-valuemax="75" tabindex="0" title="Drag to resize the columns. Double-click to reset."></div>
     <div class="col">
       <wa-card class="card" id="manualCard" with-header>
         <div slot="header" class="card-head">
@@ -699,7 +714,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                 <wa-button id="dryRunMount" variant="neutral" appearance="filled-outlined" disabled title="Validate and log the mount command without changing demo state.">Dry-run</wa-button>
                 <span class="hint-text">Move needs authority</span>
               </div>
-              <wa-details id="antennaRemoteDetails" style="margin-top:14px">
+              <wa-details id="antennaRemoteDetails">
                 <span slot="summary" class="remote-summary">1.85 m LOCAL / REMOTE <wa-badge id="antennaRemoteBadge" variant="neutral" pill>unknown</wa-badge></span>
                 <div>
                   <div class="kv-list" style="margin-top:4px">
@@ -737,7 +752,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                 <wa-input value="" id="coord1" label="RA or l [deg]" inputmode="text" title="For RA/Dec: RA accepts decimal degrees, HH:MM:SS.s, or 05h35m17.3s. For Galactic: decimal degrees."></wa-input>
                 <wa-input value="" id="coord2" label="Dec or b [deg]" inputmode="text" title="For RA/Dec: Dec accepts decimal degrees, ±DD:MM:SS.s, or -05d23m28s. For Galactic: decimal degrees."></wa-input>
               </div>
-              <div class="row3" style="margin-top:12px">
+              <div class="row3">
                 <wa-select id="offsetFrame" label="Offset frame" value="target_frame" title="Coordinate frame in which offset X/Y are interpreted.">
                   <wa-option value="target_frame">target frame</wa-option>
                   <wa-option value="altaz">AltAz</wa-option>
@@ -769,7 +784,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                 <wa-button id="chopperOut" variant="brand" appearance="accent" class="selected" aria-pressed="true">Chopper OUT (current)</wa-button>
                 <wa-button id="chopperStatus" variant="neutral" appearance="plain">Log status</wa-button>
               </div>
-              <wa-details summary="Maintenance actions" style="margin-top:14px">
+              <wa-details summary="Maintenance actions">
                 <div class="notice warn">Home/recover/alarm reset are maintenance actions and should not be visually dominant.</div>
                 <div class="actions">
                   <wa-button id="chopperAlarmReset" variant="neutral" appearance="filled-outlined">Alarm reset</wa-button>
@@ -3281,6 +3296,52 @@ qs('runtimeProcesses').addEventListener('click', async (ev) => {
   if (confirm(`Force-kill local launcher pid=${pid}?\n\nUse only when this local launcher is stuck and hardware is already confirmed safe.\n\nThis does NOT send telescope STOP, recorder STOP, or XFFTS STOP.`)) await api('terminate_process', {pid});
 });
 qs('openProgress').addEventListener('click', launchOrOpenProgress);
+// Resizable two-column layout.  The left column width is stored per browser.
+(function setupColumnSplitter() {
+  const grid = qs('mainGrid'), handle = qs('colSplitter');
+  if (!grid || !handle) return;
+  const KEY = 'necstConsoleLeftColumnPct', DEFAULT = 59, MIN = 30, MAX = 75;
+  const clamp = v => Math.min(MAX, Math.max(MIN, v));
+  const apply = (pct, save) => {
+    const v = clamp(Number(pct) || DEFAULT);
+    grid.style.setProperty('--console-left', v.toFixed(1) + '%');
+    handle.setAttribute('aria-valuenow', String(Math.round(v)));
+    if (save) { try { localStorage.setItem(KEY, v.toFixed(1)); } catch (_) {} }
+    return v;
+  };
+  let current = DEFAULT;
+  try { current = apply(localStorage.getItem(KEY) ?? DEFAULT, false); } catch (_) { current = apply(DEFAULT, false); }
+  handle.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    handle.classList.add('dragging');
+    document.body.classList.add('col-resizing');
+    const rect = grid.getBoundingClientRect();
+    const move = (e) => { current = apply(((e.clientX - rect.left) / rect.width) * 100, false); };
+    const up = () => {
+      handle.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      apply(current, true);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+  handle.addEventListener('dblclick', () => { current = apply(DEFAULT, true); });
+  handle.addEventListener('keydown', (ev) => {
+    const step = ev.shiftKey ? 5 : 2;
+    if (ev.key === 'ArrowLeft') current = apply(current - step, true);
+    else if (ev.key === 'ArrowRight') current = apply(current + step, true);
+    else if (ev.key === 'Home') current = apply(MIN, true);
+    else if (ev.key === 'End') current = apply(MAX, true);
+    else return;
+    ev.preventDefault();
+  });
+})();
 function getStatusRefreshMs() {
   const cfg = window.NECST_CONSOLE_CONFIG || {};
   const raw = Number(cfg.statusRefreshMs ?? cfg.status_refresh_ms ?? 1000);
