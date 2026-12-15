@@ -60,6 +60,7 @@ LIVE_WRITE_ACTIONS = {
     "chopper_alarm_reset",
     "chopper_home",
     "chopper_recover",
+    "set_antenna_remote",
 }
 
 SAFETY_ACTIONS = {
@@ -2726,6 +2727,7 @@ def dispatch_action(
         "chopper_alarm_reset",
         "chopper_home",
         "chopper_recover",
+        "set_antenna_remote",
     }:
         allowed, reason = _authority_allows(state, session_id)
         if not allowed:
@@ -3104,6 +3106,34 @@ def dispatch_action(
                 data.get("state") or state.last_chopper_state
             )
         return ok, message, data
+
+    if action == "set_antenna_remote":
+        validate_site_capability(
+            state, "antenna_remote_switch", action_label="antenna Remote switch"
+        )
+        remote = params.get("remote")
+        if not isinstance(remote, bool):
+            return (
+                False,
+                "remote must be a boolean",
+                {"action": action, "remote": remote},
+            )
+        if state.action_mode == "dry-run":
+            return (
+                True,
+                f"dry-run: Remote {'ON' if remote else 'OFF'} output request was simulated",
+                {
+                    "action": action,
+                    "remote": remote,
+                    "dry_run": True,
+                    "physical_state_confirmed": False,
+                },
+            )
+        result = _load_operator_actions().set_antenna_remote(
+            remote,
+            commander=_held_commander_for_session(state, session_id),
+        )
+        return _result_to_response(result)
 
     if action in {"chopper_in", "chopper_out"}:
         validate_site_capability(state, "chopper_move", action_label="chopper move")

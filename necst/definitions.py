@@ -164,6 +164,9 @@ class topic:
     antenna_speed_cmd = Topic(
         TimedAzElFloat64, "speed", qos.realtime, namespace.antenna
     )
+    antenna_remote_status = Topic(
+        String, "remote_status", qos.reliable_latched, namespace.antenna
+    )
     altaz_cmd = Topic(CoordMsg, "altaz", qos.realtime, namespace.antenna)
     drive_range_alert_az = Topic(
         AlertMsg, "antenna_drive_range/az", qos.reliable_latched, namespace.alert
@@ -317,7 +320,7 @@ class service:
         ScanBlockCommand,
         SetSpectralRecordingGate,
     )
-    from std_srvs.srv import Empty, Trigger
+    from std_srvs.srv import Empty, SetBool, Trigger
 
     from .utils import Service
 
@@ -326,6 +329,7 @@ class service:
     record_file = Service(File, "record_file", namespace.core)
     com_delay = Service(ComDelaySrv, "com_delay", namespace.core)
     raw_coord = Service(CoordinateCommand, "raw_coord", namespace.antenna)
+    antenna_remote = Service(SetBool, "set_remote", namespace.antenna)
     az_unwrap_state_get = Service(
         GetAzUnwrapState, "az_unwrap_state/get", namespace.antenna
     )
