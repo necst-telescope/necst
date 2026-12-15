@@ -939,17 +939,6 @@ summary { cursor: pointer; color: var(--muted); }
             <b>Mount Az/El means mechanical mount angle.</b>
             <span>Az=360 is not automatically treated as Az=0. Invalid inputs are not sent, and the reason is shown.</span>
           </div>
-          <div id="antennaRemoteControl">
-            <div class="compact-list" style="margin:12px 0">
-              <div class="kv"><span>1.85 m LOCAL / REMOTE</span><b id="antennaRemoteStatus">unknown</b></div>
-            </div>
-            <div class="notice bad" id="antennaRemoteError" hidden></div>
-            <div class="notice warn">This shows the last DO output request. The physical switch state is not read back. Change mode only after antenna control and chopper motion have stopped.</div>
-            <div class="actions">
-              <button id="antennaLocal" class="secondary" type="button">LOCAL (Remote OFF)</button>
-              <button id="antennaRemote" class="secondary" type="button">REMOTE (Remote ON)</button>
-            </div>
-          </div>
           <div class="row">
             <div class="field">
               <label for="mountAz" title="Mechanical mount Azimuth in degrees. Valid range comes from the active site TOML, not from the GUI.">Command mount Az [deg]</label>
@@ -967,6 +956,19 @@ summary { cursor: pointer; color: var(--muted); }
             <button id="moveMount" class="primary" disabled title="Send a mechanical mount Az/El move only after client and server validation pass.">Move mount</button>
             <button id="dryRunMount" class="secondary" disabled title="Validate and log the mount command without changing demo state.">Dry-run</button>
           </div>
+          <details id="antennaRemoteDetails">
+            <summary>1.85 m LOCAL / REMOTE</summary>
+            <div>
+              <div class="compact-list" style="margin:12px 0">
+                <div class="kv"><span>DO request state</span><b id="antennaRemoteStatus">unknown</b></div>
+              </div>
+              <div class="notice bad" id="antennaRemoteError" hidden></div>
+              <div class="actions">
+                <button id="antennaLocal" class="secondary" type="button">LOCAL (Remote OFF)</button>
+                <button id="antennaRemote" class="secondary" type="button">REMOTE (Remote ON)</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div id="targetPanel" class="panel">
@@ -1806,13 +1808,9 @@ function updateAntennaRemoteStatus(remoteStatus) {
       errorEl.hidden = false;
       errorEl.className = 'notice warn';
       errorEl.textContent = `${requestedMode} service request succeeded, but the latest DO status Topic still reports ${topicMode}.`;
-    } else if (succeeded) {
-      errorEl.hidden = false;
-      errorEl.className = 'notice ok';
-      errorEl.textContent = `${requestedMode} service request succeeded${lastResult.reason ? `: ${lastResult.reason}` : ''}. This confirms the DO request only, not the physical switch position.`;
     } else {
       errorEl.hidden = true;
-      errorEl.className = 'notice bad';
+      errorEl.className = 'notice';
       errorEl.textContent = '';
     }
   }
@@ -2414,8 +2412,8 @@ function applyCapabilities(data) {
   const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
   const remoteRequestPending = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending';
   const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive || remoteRequestPending;
-  const remoteControl = qs('antennaRemoteControl');
-  if (remoteControl) remoteControl.style.display = caps.antenna_remote_switch === false ? 'none' : '';
+  const remoteDetails = qs('antennaRemoteDetails');
+  if (remoteDetails) remoteDetails.style.display = caps.antenna_remote_switch === false ? 'none' : '';
   setDisabled('antennaLocal', remoteSwitchDisabled);
   setDisabled('antennaRemote', remoteSwitchDisabled);
   if (remoteRequestPending) {
