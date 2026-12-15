@@ -89,7 +89,13 @@ class AntennaMotor(DeviceNode):
             return response
 
         try:
-            self.motor.set_remote(requested)
+            returned_state = bool(self.motor.set_remote(requested))
+            cached_after = bool(getattr(self.motor, "remote_enabled", False))
+            if returned_state != requested or cached_after != requested:
+                raise RuntimeError(
+                    "driver DO request state does not match the requested mode "
+                    f"(returned={returned_state}, cached={cached_after})"
+                )
             self._publish_remote_status()
         except Exception as exc:
             response.success = False
@@ -102,10 +108,10 @@ class AntennaMotor(DeviceNode):
             f"Remote {'ON' if requested else 'OFF'} DO vector written; "
             "physical switch state is not read back"
         )
-        cached_after = bool(getattr(self.motor, "remote_enabled", False))
         self.logger.info(
             f"Remote switch service request completed: mode={mode}, "
-            f"DO={vector}, cached_after={cached_after}, "
+            f"DO={vector}, returned_state={returned_state}, "
+            f"cached_after={cached_after}, "
             f"physical_state_confirmed=False, pid={pid}"
         )
         return response
