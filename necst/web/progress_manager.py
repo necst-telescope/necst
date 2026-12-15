@@ -29,6 +29,29 @@ def _now() -> float:
     return time.time()
 
 
+def read_time_sync_health(progress_url: str) -> Dict[str, Any]:
+    """Read the progress monitor's cached NTP results without touching its lifecycle."""
+    try:
+        with urllib.request.urlopen(
+            progress_url.rstrip("/") + "/api/health", timeout=0.5
+        ) as response:
+            payload = json.loads(response.read(256 * 1024).decode("utf-8"))
+        sync = payload.get("time_sync") if isinstance(payload, dict) else None
+        if isinstance(sync, dict) and sync.get("enabled") is False:
+            return {"enabled": False}
+        if (
+            isinstance(sync, dict)
+            and sync.get("enabled") is True
+            and sync.get("status") in {"ok", "warn", "bad", "unknown"}
+            and isinstance(sync.get("hosts"), list)
+        ):
+            return sync
+        reason = "Progress monitor does not expose time sync health"
+    except (OSError, ValueError, TypeError):
+        reason = "Progress monitor time sync health unavailable"
+    return {"enabled": True, "status": "unknown", "summary": reason, "hosts": []}
+
+
 @dataclass
 class ProgressMonitorState:
     """Small JSON-serialisable snapshot of progress-monitor ownership."""

@@ -3974,6 +3974,11 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
                 }
             )
             return
+        if self.path == "/api/time-sync":
+            self._send_json(
+                progress_manager.read_time_sync_health(self.server.state.progress_url)
+            )
+            return
         if self.path == "/api/status":
             self._send_json(build_console_status(self.server.state))
             return
