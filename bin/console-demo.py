@@ -2303,8 +2303,16 @@ function applyCapabilities(data) {
   setDisabled('chopperRecover', maintDisabled);
   const manualState = String(data.manual_state || '').trim().toLowerCase();
   const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
+  const controlStatus = ((data.live_telemetry || {}).antenna_control_status || {});
+  const controlStatusAge = Number(controlStatus.age_sec);
+  const controlStatusFresh = Number.isFinite(controlStatusAge) && controlStatusAge <= 2.0;
+  const antennaControlActive = controlStatusFresh && controlStatus.controlled === true;
+  const antennaControlUnknown = !controlStatusFresh;
   const remoteRequestPending = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending';
-  const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive || remoteRequestPending;
+  const remoteSwitchDisabled = Boolean(
+    caps.antenna_remote_switch === false || liveGuarded || motionActive ||
+    antennaControlActive || antennaControlUnknown || remoteRequestPending
+  );
   const remoteDetails = qs('antennaRemoteDetails');
   if (remoteDetails) remoteDetails.style.display = caps.antenna_remote_switch === false ? 'none' : '';
   setDisabled('antennaLocal', remoteSwitchDisabled);
@@ -2314,6 +2322,12 @@ function applyCapabilities(data) {
     qs('antennaRemote').title = qs('antennaLocal').title;
   } else if (motionActive) {
     qs('antennaLocal').title = 'Stop antenna control and wait until motion is idle before changing Remote mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (antennaControlActive) {
+    qs('antennaLocal').title = 'Antenna control is still active. Press Antenna Stop before changing LOCAL/REMOTE mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (antennaControlUnknown) {
+    qs('antennaLocal').title = 'Waiting for fresh antenna control status before enabling LOCAL/REMOTE switching.';
     qs('antennaRemote').title = qs('antennaLocal').title;
   } else {
     qs('antennaLocal').title = 'Write the Remote OFF vector [0, 0, 0, 0].';
@@ -2327,6 +2341,10 @@ function applyCapabilities(data) {
       reason = 'LOCAL/REMOTE switching is disabled by the live write guard.';
     } else if (motionActive) {
       reason = `LOCAL/REMOTE switching is disabled while antenna motion is active (stage: ${manualState || 'unknown'}).`;
+    } else if (antennaControlActive) {
+      reason = 'Antenna control is still active. After Mount Move, press Antenna Stop before changing LOCAL/REMOTE mode.';
+    } else if (antennaControlUnknown) {
+      reason = 'LOCAL/REMOTE switching is disabled until fresh antenna control status is available.';
     }
     if (reason) {
       remoteNotice.hidden = false;
