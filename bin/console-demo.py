@@ -566,6 +566,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
             <wa-button id="startObs" variant="brand" appearance="accent" disabled title="Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.">Start observation</wa-button>
           </div>
         </div>
+        <div class="notice warn" id="antennaMotionNotice" hidden></div>
         <p class="hint-text" style="margin:0 0 12px">Start needs authority and always runs server-side validation. Check and Dry run are optional and never change hardware state.</p>
 
         <div class="obs-file-line">
@@ -978,6 +979,7 @@ const state = {
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
   lastAntennaRemoteResult: null,
+  antennaModeChange: null,
   demoObsBrowser: false,
   selectedObsPath: "",
   progressLaunch: {active: false, openedUrl: "", message: ""}
@@ -2290,6 +2292,32 @@ function renderRuntime(data) {
   const warnEl = qs('runtimeWarnings');
   if (warnEl) warnEl.innerHTML = warnings.length ? warnings.map(w => `<div>⚠ ${String(w)}</div>`).join('') : '<span class="ok">No warning reported.</span>';
 }
+function antennaMotionBlockReason(data = state.lastStatus || {}) {
+  const caps = data.capabilities || state.capabilities || {};
+  if (caps.antenna_remote_switch !== true) return '';
+  const remoteStatus = ((data.live_telemetry || {}).antenna_remote_status || {});
+  const modeChange = state.antennaModeChange;
+  if (modeChange && modeChange.phase === 'pending') {
+    return 'LOCAL/REMOTE request is in progress. Antenna motion actions are disabled until the DO status is updated.';
+  }
+  if (modeChange && modeChange.phase === 'awaiting_status') {
+    if (remoteStatus.remote !== modeChange.remote) {
+      return `Waiting for the DO status Topic to report ${modeChange.remote ? 'REMOTE' : 'LOCAL'} before enabling antenna motion actions.`;
+    }
+    state.antennaModeChange = null;
+  }
+  const ageValue = remoteStatus.age_sec;
+  const ageSec = (ageValue === null || ageValue === undefined) ? NaN : Number(ageValue);
+  const fresh = Number.isFinite(ageSec) && ageSec <= 3.0;
+  if (!fresh || typeof remoteStatus.remote !== 'boolean') {
+    return 'LOCAL/REMOTE DO request status is unavailable or stale. Antenna motion actions are disabled until fresh status reports REMOTE. The physical switch position is not read back.';
+  }
+  if (remoteStatus.remote === false) {
+    return 'LOCAL was requested via the Remote DO output. Antenna motion actions are disabled until REMOTE is requested. The physical switch position is not read back.';
+  }
+  return '';
+}
+
 function applyCapabilities(data) {
   const caps = data.capabilities || {};
   const liveGuarded = Boolean((data.live_actions || {}).guarded);
@@ -2303,6 +2331,14 @@ function applyCapabilities(data) {
   setDisabled('chopperRecover', maintDisabled);
   const manualState = String(data.manual_state || '').trim().toLowerCase();
   const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
+  const antennaMotionReason = antennaMotionBlockReason(data);
+  const antennaMotionDisabled = Boolean(antennaMotionReason);
+  const antennaMotionNotice = qs('antennaMotionNotice');
+  if (antennaMotionNotice) {
+    antennaMotionNotice.hidden = !antennaMotionDisabled;
+    antennaMotionNotice.className = antennaMotionDisabled ? 'notice warn' : 'notice';
+    antennaMotionNotice.textContent = antennaMotionReason;
+  }
   const controlStatus = ((data.live_telemetry || {}).antenna_control_status || {});
   const controlStatusAge = Number(controlStatus.age_sec);
   const controlStatusFresh = Number.isFinite(controlStatusAge) && controlStatusAge <= 2.0;
@@ -2356,11 +2392,28 @@ function applyCapabilities(data) {
       remoteNotice.textContent = '';
     }
   }
-  setDisabled('startTracking', liveGuarded || caps.target_tracking === false || qs('startTracking').disabled);
-  setDisabled('runRsky', liveGuarded || caps.rsky === false);
-  setDisabled('runSkydip', liveGuarded || caps.skydip === false);
-  if (caps.mount_move === false || liveGuarded) {
+  setDisabled(
+    'startTracking',
+    liveGuarded || antennaMotionDisabled || caps.target_tracking === false ||
+      qs('startTracking').disabled
+  );
+  setDisabled('runRsky', liveGuarded || antennaMotionDisabled || caps.rsky === false);
+  setDisabled('runSkydip', liveGuarded || antennaMotionDisabled || caps.skydip === false);
+  if (caps.mount_move === false || liveGuarded || antennaMotionDisabled) {
     setDisabled('moveMount', true);
+  }
+  if (antennaMotionDisabled) {
+    qs('startObs').title = antennaMotionReason;
+    qs('startTracking').title = antennaMotionReason;
+    qs('moveMount').title = antennaMotionReason;
+    qs('runRsky').title = antennaMotionReason;
+    qs('runSkydip').title = antennaMotionReason;
+  } else {
+    qs('startObs').title = 'Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.';
+    qs('startTracking').title = 'Start tracking the selected target. Stop it with Antenna Stop.';
+    qs('moveMount').title = 'Send a mechanical mount Az/El move only after client and server validation pass.';
+    qs('runRsky').title = 'Run the RSky calibration sequence.';
+    qs('runSkydip').title = 'Run the SkyDip calibration sequence.';
   }
   if (caps.mount_move === false) {
     setDisabled('dryRunMount', true);
@@ -2373,6 +2426,7 @@ async function api(action, params={}, pendingKind=null) {
   }
   if (action === 'set_antenna_remote') {
     state.lastAntennaRemoteResult = {status: 'pending', remote: params.remote};
+    state.antennaModeChange = {phase: 'pending', remote: Boolean(params.remote)};
     const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
     updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
     if (state.lastStatus) applyCapabilities(state.lastStatus);
@@ -2392,12 +2446,16 @@ async function api(action, params={}, pendingKind=null) {
   if (action === 'set_antenna_remote') {
     const resultData = data.data && typeof data.data === 'object' ? data.data : {};
     if (resultData.dry_run === true) {
+      state.antennaModeChange = null;
       state.lastAntennaRemoteResult = {
         status: 'simulated',
         remote: params.remote,
         reason: data.reason || 'no DO output was written'
       };
     } else {
+      state.antennaModeChange = data.ok === true
+        ? {phase: 'awaiting_status', remote: Boolean(params.remote)}
+        : null;
       state.lastAntennaRemoteResult = {
         status: data.ok === true ? 'success' : 'error',
         remote: params.remote,
@@ -3004,11 +3062,18 @@ function validateObs() {
   qs('dryRunObs').disabled = false;
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
   const startCapable = state.capabilities.observation_start !== false && !liveGuarded;
-  qs('startObs').disabled = !startCapable;
+  const antennaMotionReason = antennaMotionBlockReason();
+  const startAllowed = startCapable && !antennaMotionReason;
+  qs('startObs').disabled = !startAllowed;
   const checkText = state.obsChecked ? 'Checked. ' : '';
   const previewText = hasPreview ? 'Preview loaded. ' : 'No preview loaded. ';
-  const startText = liveGuarded ? 'Live write guard is active; Start is disabled. Use --action-mode dry-run for normal validation, or restart without --guard-live-actions for live operation.' : (startCapable ? 'Start is enabled; Check and Dry run are optional. Start will validate again on the server.' : 'Observation start is disabled by site capability.');
-  setNotice(qs('obsValidation'), startCapable ? (state.obsChecked ? 'ok' : 'warn') : 'bad', checkText + previewText + startText);
+  const startText = liveGuarded
+    ? 'Live write guard is active; Start is disabled. Use --action-mode dry-run for normal validation, or restart without --guard-live-actions for live operation.'
+    : (antennaMotionReason || (startCapable
+      ? 'Start is enabled; Check and Dry run are optional. Start will validate again on the server.'
+      : 'Observation start is disabled by site capability.'));
+  const noticeType = !startCapable ? 'bad' : (antennaMotionReason ? 'warn' : (state.obsChecked ? 'ok' : 'warn'));
+  setNotice(qs('obsValidation'), noticeType, checkText + previewText + startText);
   updateObsRunPath();
   enforceOperationLocks();
   return true;
@@ -3033,10 +3098,12 @@ function validateMount() {
   markInput(qs('mountEl'), finite(el) && finite(elMin) && finite(elMax) ? (el >= elMin && el <= elMax) : null);
   const ok = reasons.length === 0;
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
+  const antennaMotionReason = antennaMotionBlockReason();
   if (ok && liveGuarded) setNotice(qs('mountValidation'), 'warn', `Dry-run is allowed, but live mount move is guarded by --guard-live-actions.`);
+  else if (ok && antennaMotionReason) setNotice(qs('mountValidation'), 'warn', antennaMotionReason);
   else if (ok) setNotice(qs('mountValidation'), 'ok', `Ready to move: command Az=${az.toFixed(6)} deg, El=${el.toFixed(6)} deg`);
   else setNotice(qs('mountValidation'), 'bad', 'Not movable: ' + reasons.join(' / '));
-  qs('moveMount').disabled = !ok || liveGuarded;
+  qs('moveMount').disabled = !ok || liveGuarded || Boolean(antennaMotionReason);
   qs('dryRunMount').disabled = !ok;
   enforceOperationLocks();
   return {ok, reasons, az, el};
@@ -3067,10 +3134,12 @@ function validateTarget() {
   }
   if (state.capabilities.target_tracking === false) reasons.push('target tracking is disabled by site capability');
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
+  const antennaMotionReason = antennaMotionBlockReason();
   const ok = reasons.length === 0;
   if (ok && liveGuarded) setNotice(qs('targetValidation'), 'warn', 'Target is valid, but live tracking is guarded by --guard-live-actions.');
+  else if (ok && antennaMotionReason) setNotice(qs('targetValidation'), 'warn', antennaMotionReason);
   else setNotice(qs('targetValidation'), ok ? 'ok' : 'bad', ok ? 'Target tracking can be started. Stop it with STOP.' : 'Cannot track: ' + reasons.join(' / '));
-  qs('startTracking').disabled = !ok || liveGuarded;
+  qs('startTracking').disabled = !ok || liveGuarded || Boolean(antennaMotionReason);
   enforceOperationLocks();
   return {ok, reasons};
 }

@@ -651,7 +651,10 @@ class LiveTelemetryCache:
                     "age_sec": last_age_sec.get("antenna_control_status"),
                 }
             if self.antenna_remote_status:
-                payload["antenna_remote_status"] = dict(self.antenna_remote_status)
+                payload["antenna_remote_status"] = {
+                    **self.antenna_remote_status,
+                    "age_sec": last_age_sec.get("antenna_remote_status"),
+                }
             if self.spectrometer_status:
                 payload["spectrometer_status"] = dict(self.spectrometer_status)
             if self.weather:
