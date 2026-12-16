@@ -98,6 +98,7 @@ class LiveTelemetryCache:
         self.section_status: Dict[str, Any] = {}
         self.queue_status: Dict[str, Any] = {}
         self.chopper_status: Dict[str, Any] = {}
+        self.antenna_control_status: Dict[str, Any] = {}
         self.antenna_remote_status: Dict[str, Any] = {}
         self.spectrometer_status: Dict[str, Any] = {}
         self.weather: Dict[str, Dict[str, Any]] = {}
@@ -456,6 +457,21 @@ class LiveTelemetryCache:
                     }
                     self._record_sample_locked("antenna_remote_status")
 
+            def antenna_control_status_cb(msg: Any) -> None:
+                with self._lock:
+                    self.antenna_control_status = {
+                        "controlled": bool(getattr(msg, "controlled", False)),
+                        "tight": bool(getattr(msg, "tight", False)),
+                        "remote": bool(getattr(msg, "remote", False)),
+                        "id": str(getattr(msg, "id", "") or ""),
+                        "interrupt_ok": bool(getattr(msg, "interrupt_ok", False)),
+                        "time_unix": _finite_float(getattr(msg, "time", None)),
+                        "section_kind": str(getattr(msg, "section_kind", "") or ""),
+                        "section_label": str(getattr(msg, "section_label", "") or ""),
+                        "line_index": int(getattr(msg, "line_index", -1)),
+                    }
+                    self._record_sample_locked("antenna_control_status")
+
             def weather_cb(key: str):
                 def _callback(msg: Any) -> None:
                     payload = {
@@ -492,6 +508,10 @@ class LiveTelemetryCache:
                 (getattr(topic, "antenna_command_queue_status", None), queue_status_cb),
                 (getattr(topic, "spectrometer_status", None), spectrometer_status_cb),
                 (getattr(topic, "chopper_status", None), chopper_status_cb),
+                (
+                    getattr(topic, "antenna_control_status", None),
+                    antenna_control_status_cb,
+                ),
                 (
                     getattr(topic, "antenna_remote_status", None),
                     antenna_remote_status_cb,
@@ -625,6 +645,11 @@ class LiveTelemetryCache:
                 payload["queue_status"] = dict(self.queue_status)
             if self.chopper_status:
                 payload["chopper_status"] = dict(self.chopper_status)
+            if self.antenna_control_status:
+                payload["antenna_control_status"] = {
+                    **self.antenna_control_status,
+                    "age_sec": last_age_sec.get("antenna_control_status"),
+                }
             if self.antenna_remote_status:
                 payload["antenna_remote_status"] = dict(self.antenna_remote_status)
             if self.spectrometer_status:

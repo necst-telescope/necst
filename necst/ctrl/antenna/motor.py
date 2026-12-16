@@ -83,7 +83,7 @@ class AntennaMotor(DeviceNode):
         )
         if self.antenna_controlled:
             response.success = False
-            response.message = "Stop antenna control before requesting Remote mode"
+            response.message = "Stop antenna control before changing LOCAL/REMOTE mode"
             self.logger.warning(
                 f"Remote switch request rejected: mode={mode}, "
                 f"reason=antenna_controlled, pid={pid}"
