@@ -2403,6 +2403,7 @@ function applyCapabilities(data) {
     setDisabled('moveMount', true);
   }
   if (antennaMotionDisabled) {
+    setDisabled('startObs', true);
     qs('startObs').title = antennaMotionReason;
     qs('startTracking').title = antennaMotionReason;
     qs('moveMount').title = antennaMotionReason;
