@@ -3879,7 +3879,7 @@ body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr
     <a class="necst-brand" href="/" title="NECST Observation Progress">
       <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Observation Progress</span><span class="necst-site" id="siteLabel">site: &ndash;</span></span>
     </a>
-    <nav class="necst-seg" aria-label="Pages"><a id="navConsole" href="#">Console</a><a class="active" aria-current="page" href="/">Progress</a></nav>
+    <nav class="necst-seg" aria-label="Pages"><a id="navConsole" href="#">Console</a><a class="active" aria-current="page" href="/">Progress</a><a id="navQuicklook" href="#" target="_blank" rel="noopener">Quicklook &#8599;</a></nav>
     <span class="necst-appbar-spacer"></span>
     <div class="necst-pill compact clocks" title="Server time (UTC) and local sidereal time">
       <span class="clock">UTC <b id="clockUtc">--:--:--</b></span>
@@ -6224,6 +6224,17 @@ function initChrome() {
     } catch (_) {}
     consoleLink.href = url || `${window.location.protocol}//${window.location.hostname}:8092/`;
     consoleLink.title = 'Operator console (set with ?console=URL; default port 8092)';
+  }
+  const quicklookLink = document.getElementById('navQuicklook');
+  if (quicklookLink) {
+    let url = '';
+    try {
+      const q = new URLSearchParams(window.location.search).get('quicklook');
+      if (q) { url = q; localStorage.setItem('necst-quicklook-url', q); }
+      else url = localStorage.getItem('necst-quicklook-url') || '';
+    } catch (_) {}
+    quicklookLink.href = url || `${window.location.protocol}//${window.location.hostname}:8094/`;
+    quicklookLink.title = 'Spectral quicklook viewer (set with ?quicklook=URL; default port 8094)';
   }
   const menu = document.getElementById('layoutMenu');
   if (menu) menu.addEventListener('wa-select', (event) => {

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NECST Spectral Quicklook</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="titlebox">
+      <h1>NECST Spectral Quicklook</h1>
+      <p>Plots, spectra and status use only complete records that have reached this viewer. Spectra update per completed ON block (PSW/Grid) or integration window (OTF); yellow is the running mean of the same completed spectra.</p>
+    </div>
+    <div class="controls" aria-label="Viewer controls">
+      <label>Session
+        <select id="sessionSelect"></select>
+      </label>
+      <label class="check-label"><input id="followLatest" type="checkbox" checked /> follow latest session</label>
+      <label>Product
+        <select id="productSelect"></select>
+      </label>
+      <label>TP scale
+        <select id="tpScale">
+          <option value="raw">Raw TP</option>
+          <option value="log">log10 Raw TP</option>
+          <option value="modeNorm">OBSMODE-normalized TP</option>
+        </select>
+      </label>
+      <label>TP view
+        <select id="tpView">
+          <option value="overview">Overview</option>
+          <option value="current">Current HOT/OFF/ON block</option>
+          <option value="last60">Last 60 s</option>
+          <option value="last300" selected>Last 5 min</option>
+          <option value="last600">Last 10 min</option>
+          <option value="last900">Last 15 min</option>
+        </select>
+      </label>
+      <label>Refresh
+        <select id="refreshSec">
+          <option value="1">1 s</option>
+          <option value="2" selected>2 s</option>
+          <option value="5">5 s</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="banner" class="banner" role="status"></div>
+    <section class="summary-grid" aria-label="Current state">
+      <div class="summary-card"><span>SESSION</span><b id="sessionText">--</b></div>
+      <div class="summary-card"><span>OBSERVATION</span><b id="obsTypeText">--</b></div>
+      <div class="summary-card"><span>DATA TIME</span><b id="dataTimeText">--</b></div>
+      <div class="summary-card"><span>DATA SYNC</span><b id="syncText">--</b></div>
+      <div class="summary-card"><span>DATA OBSMODE</span><b id="modeText">--</b></div>
+      <div class="summary-card wide-summary"><span>SELECTED PRODUCT</span><b id="productText">--</b></div>
+      <div class="summary-card"><span>PRODUCER</span><b id="producerText">--</b></div>
+      <div class="summary-card"><span>AXIS / PREVIEW</span><b id="axisText">--</b></div>
+      <div class="summary-card"><span>RMS WINDOWS</span><b id="rmsText">--</b></div>
+    </section>
+
+    <section class="main-workspace">
+      <section class="card tp-card">
+        <div class="card-title">
+          <h2>All-product TP monitor</h2>
+          <p>Rows are products, columns are time bins. Each row is scaled to its own min/max in the view. The selected product row is highlighted.</p>
+          <span id="tpMonitorCaption">--</span>
+        </div>
+        <canvas id="tpHeatmap" class="heatmap" aria-label="All-product TP monitor"></canvas>
+        <canvas id="obsmodeBar" class="modebar" aria-label="OBSMODE timeline"></canvas>
+        <div class="legend-row">
+          <span class="legend-chip hot">HOT</span><span class="legend-chip off">OFF</span><span class="legend-chip on">ON</span><span class="legend-chip other">OTHER</span>
+          <span class="legend-note">OBSMODE and TP share the same time bins and plot margin.</span>
+        </div>
+        <canvas id="selectedTP" class="plot selected-tp" aria-label="Selected product TP versus time"></canvas>
+        <div class="metric-row compact" id="tpMetrics"></div>
+
+        <div class="subpanel raw-subpanel">
+          <div class="card-title compact-title">
+            <h2>Raw reference spectra</h2>
+            <p>Latest completed HOT and OFF blocks and the latest completed ON unit (uncalibrated).</p>
+            <span id="rawCaption">--</span>
+          </div>
+          <canvas id="rawSpectra" class="plot rawplot" aria-label="Raw reference spectra"></canvas>
+        </div>
+      </section>
+
+      <section class="card cal-card">
+        <div class="card-title">
+          <h2>Rough calibrated spectrum</h2>
+          <p>Ta* = T_hot (ON − OFF) / (HOT − OFF) with the latest HOT and OFF. Blue: latest completed unit. Yellow: running mean of all completed units.</p>
+          <span id="calCaption">--</span>
+        </div>
+        <canvas id="calSpectra" class="plot calplot" aria-label="Rough calibrated spectrum"></canvas>
+        <div class="legend-row"><span class="line-key current">current / latest ON unit</span><span class="line-key average">all completed average</span><span class="line-key rmswin">RMS windows</span></div>
+        <div class="metric-row" id="calMetrics"></div>
+
+        <div class="subpanel thumb-subpanel">
+          <div class="card-title compact-title">
+            <h2>All-product calibrated spectra</h2>
+            <p>Click a tile to select the product. Warnings are shown only in the Product status table.</p>
+            <span id="thumbCaption">--</span>
+          </div>
+          <div id="thumbGrid" class="thumb-grid"></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="bottom-grid">
+      <section class="card status-card">
+        <div class="card-title">
+          <h2>Product status</h2>
+          <p>Relative to the family median of the running-mean RMS. Sync delay never changes product status.</p>
+          <span id="statusCount">-- products</span>
+        </div>
+        <div class="table-wrap">
+          <table id="statusTable">
+            <thead><tr><th>Product</th><th>Line / board</th><th>TP raw</th><th>Cal RMS K cur/all</th><th>N</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card mode-card">
+        <div class="card-title">
+          <h2>Data source / producer</h2>
+          <p>Direct local reads the spectrometer-PC output; rsync mirror shows how far the copy lags behind.</p>
+          <span id="sourceCaption">--</span>
+        </div>
+        <div class="mode-grid" id="sourceGrid"></div>
+      </section>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
