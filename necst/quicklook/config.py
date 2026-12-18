@@ -52,6 +52,10 @@ class ResolvedProductConfig:
     status_profile: str
     validation_state: str = "ok"
     validation_messages: List[str] = field(default_factory=list)
+    tp_range_basis: str = ""
+    rms_range_basis: str = ""
+    tp_effective_ranges_kms: List[List[float]] = field(default_factory=list)
+    rms_effective_ranges_kms: List[List[float]] = field(default_factory=list)
 
     def to_json(self) -> Dict[str, Any]:
         return asdict(self)
@@ -106,6 +110,16 @@ def _default_channel_ranges(nchan: int) -> Dict[str, List[List[int]]]:
     return {"tp": tp, "rms": rms}
 
 
+def _effective_ranges(
+    product: Product, channel_ranges: Sequence[Sequence[int]]
+) -> List[List[float]]:
+    vel = product.velocity_axis_kms()
+    return [
+        sorted((float(vel[start]), float(vel[stop - 1])))
+        for start, stop in channel_ranges
+    ]
+
+
 def resolve_product_config(
     product: Product,
     section: Optional[Mapping[str, Any]],
@@ -143,16 +157,24 @@ def resolve_product_config(
                 messages.append(f"RMS range {r} km/s is outside the saved band")
             else:
                 rms_ch.append(ch)
-    if product.kind == "spectrum" and (not tp_ch or not rms_ch):
-        fallback = _default_channel_ranges(product.saved_nchan)
-        if not product.has_velocity:
-            basis = "channel"
-            messages.append("no velocity axis; channel-based default ranges are used")
-        if not tp_ch:
-            tp_ch = fallback["tp"]
-        if not rms_ch:
-            rms_ch = fallback["rms"]
-        state = "warn"
+    tp_basis = "velocity" if tp_ch else "channel"
+    rms_basis = "velocity" if rms_ch else "channel"
+    if product.kind == "spectrum":
+        if not tp_ch or not rms_ch:
+            fallback = _default_channel_ranges(product.saved_nchan)
+            if not product.has_velocity:
+                messages.append(
+                    "no velocity axis; channel-based default ranges are used"
+                )
+            if not tp_ch:
+                tp_ch = fallback["tp"]
+            if not rms_ch:
+                rms_ch = fallback["rms"]
+        basis = tp_basis if tp_basis == rms_basis else "mixed"
+        if messages or basis != "velocity":
+            state = "warn"
+    else:
+        tp_basis = rms_basis = "not_applicable"
 
     return ResolvedProductConfig(
         product_id=product.product_id,
@@ -174,6 +196,14 @@ def resolve_product_config(
         status_profile=str(merged.get("status_profile", "relative_by_family")),
         validation_state=state,
         validation_messages=messages,
+        tp_range_basis=tp_basis,
+        rms_range_basis=rms_basis,
+        tp_effective_ranges_kms=(
+            _effective_ranges(product, tp_ch) if tp_basis == "velocity" else []
+        ),
+        rms_effective_ranges_kms=(
+            _effective_ranges(product, rms_ch) if rms_basis == "velocity" else []
+        ),
     )
 
 

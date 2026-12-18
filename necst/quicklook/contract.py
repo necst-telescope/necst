@@ -6,15 +6,15 @@ Layout (``docs/quicklook/ui_and_data_contract_ja.md``)::
       current_session.json
       source_status.json
       sessions/<session_id>/
-        manifest.json                    immutable
+        manifest.json                    current producer generation
         product_catalog.json             immutable (rewritten only if tables appear)
         quicklook_config_resolved.json   immutable (same)
         producer_status.json             mutable
         latest/product_status.json       mutable
         latest/spectra_preview.npz       mutable
-        latest/tp_tail.npz               mutable, TP not yet in a closed chunk
-        timeseries/tp_chunk_000001.npz   immutable once closed
-        flags/done.flag | abort.flag | error.flag
+        latest/tp_tail.npz                         TP and committed chunk watermark
+        timeseries/tp_chunk_<generation>_000001.npz immutable once closed
+        flags/<generation>/done.flag | abort.flag | error.flag
 
     <mirror_root>/mirror_status.json     analysis-PC local, never synced
 
@@ -31,10 +31,12 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
+from zipfile import BadZipFile
 
 import numpy as np
 
-CHUNK_PATTERN = re.compile(r"^tp_chunk_(\d{6})\.npz$")
+GENERATION_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+CHUNK_PATTERN = re.compile(r"^tp_chunk_([0-9a-f]{32}_)?(\d{6,})\.npz$")
 FLAG_NAMES = ("done", "abort", "error")
 
 
@@ -86,7 +88,7 @@ def read_npz(path: Path) -> Optional[Dict[str, np.ndarray]]:
     try:
         with np.load(path, allow_pickle=False) as data:
             return {k: data[k] for k in data.files}
-    except (FileNotFoundError, ValueError, OSError):
+    except (OSError, ValueError, BadZipFile):
         return None
 
 
@@ -112,20 +114,74 @@ class SessionPaths:
     timeseries = property(lambda self: self.dir / "timeseries")
     flags = property(lambda self: self.dir / "flags")
 
-    def chunk(self, index: int) -> Path:
-        return self.timeseries / f"tp_chunk_{index:06d}.npz"
+    def active_generation(self) -> str:
+        manifest = read_json(self.manifest, {}) or {}
+        generation = manifest.get("producer_generation", "")
+        return generation if GENERATION_PATTERN.fullmatch(str(generation)) else ""
 
-    def chunk_paths(self) -> List[Path]:
+    def chunk(self, index: int, generation: str = "") -> Path:
+        prefix = f"{generation}_" if generation else ""
+        return self.timeseries / f"tp_chunk_{prefix}{index:06d}.npz"
+
+    def chunk_paths(self, generation: Optional[str] = None) -> List[Path]:
         if not self.timeseries.is_dir():
             return []
-        paths = [p for p in self.timeseries.iterdir() if CHUNK_PATTERN.match(p.name)]
-        return sorted(paths)
+        if generation is None:
+            generation = self.active_generation()
+        prefix = f"{generation}_" if generation else ""
+        entries = []
+        for path in self.timeseries.iterdir():
+            match = CHUNK_PATTERN.fullmatch(path.name)
+            if match and (match[1] or "") == prefix:
+                entries.append((int(match[2]), path))
+        return [path for _, path in sorted(entries)]
 
-    def set_flag(self, name: str, message: str = "") -> None:
-        atomic_write_bytes(self.flags / f"{name}.flag", (message + "\n").encode())
+    def set_flag(
+        self,
+        name: str,
+        message: str = "",
+        generation: str = "",
+        *,
+        closed_through: Optional[int] = None,
+    ) -> None:
+        path = self.flags / generation / f"{name}.flag"
+        if generation and name == "done":
+            atomic_write_json(
+                path, {"message": message, "closed_through": closed_through}
+            )
+        else:
+            atomic_write_bytes(path, (message + "\n").encode())
+
+    def _done_visible(self, path: Path, generation: str) -> bool:
+        if not generation:
+            return path.is_file()
+        data = read_json(path, {}) or {}
+        watermark = data.get("closed_through")
+        if not isinstance(watermark, int) or watermark < 0:
+            return False
+        try:
+            with np.load(self.tp_tail, allow_pickle=False) as tail:
+                if (
+                    str(tail["producer_generation"]) != generation
+                    or int(tail["closed_through"]) != watermark
+                ):
+                    return False
+        except (OSError, KeyError, ValueError, BadZipFile):
+            return False
+        return all(self.chunk(i, generation).is_file() for i in range(1, watermark + 1))
 
     def flags_set(self) -> List[str]:
-        return [n for n in FLAG_NAMES if (self.flags / f"{n}.flag").exists()]
+        generation = self.active_generation()
+        root = self.flags / generation
+        return [
+            name
+            for name in FLAG_NAMES
+            if (
+                self._done_visible(root / "done.flag", generation)
+                if name == "done"
+                else (root / f"{name}.flag").is_file()
+            )
+        ]
 
 
 def current_session_path(root: os.PathLike) -> Path:

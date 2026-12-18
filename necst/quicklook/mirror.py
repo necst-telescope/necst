@@ -191,6 +191,11 @@ class RsyncMirror:
                 "sync_lag_sec": lag,
                 "sync_state": state,
                 "interval_sec": self.interval_sec,
+                "thresholds": {
+                    "delayed_sec": self.thresholds.delayed_sec,
+                    "stale_sec": self.thresholds.stale_sec,
+                    "disconnected_failures": self.thresholds.disconnected_failures,
+                },
                 "last_error": self.last_error,
                 "n_syncs": self.n_syncs,
                 "commands": [shlex.join(c) for c in self.commands],

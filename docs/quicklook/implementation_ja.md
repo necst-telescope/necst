@@ -45,8 +45,9 @@
 necst quicklook producer --record-root "$NECST_RECORD_ROOT" --output-root ~/quicklook
 ```
 
-- `--record-root` の下で最新の記録を追従する。`--progress-root`（既定は `$NECST_PROGRESS_ROOT`）に `current_observation_record.txt` があれば、そこに書かれた記録を優先する。新しい記録が現れたら、前のセッションを閉じて（`done.flag`）切り替える。
-- 特定の記録だけを処理する場合は `--record-dir <dir>` を使う。記録済みのデータを処理して終了する場合は `--once` を付ける（オフライン処理）。
+- `--record-root` の下で最新の記録を追従する。`--progress-root`（既定は `$NECST_PROGRESS_ROOT`）に `current_observation_record.txt` があれば、そこに書かれた記録を優先する。新しい記録が現れたら前のセッションを閉じて切り替える。前の記録の正常終了が確認できない場合は `abort.flag` とし、観測完了とは扱わない。
+- 特定の記録だけを処理する場合は `--record-dir <dir>` を使う。書き込みが終了した記録を処理する場合は `--once` を付ける（オフライン処理）。オフライン処理で、未処理レコードや不完全な末尾、出力エラーが残った場合は非ゼロで終了する。
+- 追従中は、記録に対応する progress の `lifecycle.state = finished`、入力の読み切り、最終出力の成功を確認してから完了を表示する。休止中は監視を継続し、固定ディレクトリの追従を無通信タイムアウトや停止信号で終了した場合は完了にしない。
 - 起動時に `nice +10` に下げ、Linux では `ionice -c3`（idle）を試す。1 回に読むレコード数は `--max-records-per-poll` で制限する。
 - 観測モード（PSW/Grid/OTF 等）は progress の `observation_progress.json` から読む。OTF では統合窓（既定 5 s）ごとにスペクトルを更新し、それ以外では ON ブロックが終わるごとに更新する。`--observation-type` で上書きできる。
 
@@ -143,8 +144,9 @@ rsync は鍵認証の ssh を前提とする。帯域を制限する場合は `-
 
 `docs/quicklook/ui_and_data_contract_ja.md` の構成に従う。実装で決めた細部は次のとおり。
 
-- `timeseries/tp_chunk_NNNNNN.npz`: product ごとに `t_i`（unix 秒）、`tp_i`、`m_i`（OBSMODE コード: HOT=0, OFF=1, ON=2, SKY=3, OTHER=4）、`f_i`（有限値の割合）を持つ。テーブルごとに記録の時刻が少しずつずれるため、設計書の共通時間軸 `[nproduct, ntime]` ではなく、product ごとの配列にした。時間ビンへのまとめは Viewer サーバが行う。
-- `latest/tp_tail.npz`: まだ閉じていない chunk の分。
+- `timeseries/tp_chunk_<generation>_NNNNNN.npz`: product ごとに `t_i`（unix 秒）、`tp_i`、`m_i`（OBSMODE コード: HOT=0, OFF=1, ON=2, SKY=3, OTHER=4）、`f_i`（有限値の割合）を持つ。テーブルごとに記録の時刻が少しずつずれるため、設計書の共通時間軸 `[nproduct, ntime]` ではなく、product ごとの配列にした。時間ビンへのまとめは Viewer サーバが行う。
+- `latest/tp_tail.npz`: 未確定の TP と、確定済み chunk の世代・最終番号。Viewer はマニフェストと同じ世代で、必要な chunk が揃った時点だけを表示する。最終出力が揃うまで、その世代の完了フラグは表示しない。
+- Producer の再起動は、同じセッション ID の新しい世代として元の記録を先頭から読み直す。旧世代の出力は自動削除しないが、表示・積算には混ぜない。新 Viewer は従来形式のアーカイブも読める。ライブ運用では Producer と Viewer を同時に更新する。
 - `latest/spectra_preview.npz`: product ごとに `axis_i`、`cur_i`、`mean_i`、`hot_i`、`off_i`、`on_i`（preview 点数）を持つ。JSON の数値配列は大きくなるため NPZ にした。メタ情報（unit の時刻、RMS、完了 unit 数）は `latest/product_status.json` の `spectra` に入れる。
 - すべて `.tmp` に書いてから `os.replace` する。
 
@@ -152,7 +154,7 @@ rsync は鍵認証の ssh を前提とする。帯域を制限する場合は `-
 
 1. **Producer は記録済みファイルを読むだけのプロセスにした。** master plan v1 の「`SpectralData.record()` から `submit_nowait`」案は採らず、v3.8 の境界設計（`xffts_reader_and_producer_boundary_ja.md`）に従った。NECSTDB は固定長のレコードなので、差分読みで完全なレコードだけを確実に取り出せる。
 2. **RMS は Producer で計算する。** master plan v1 は解析PCで計算する案だった。しかし v3.12 の方針（Producer で事前計算し、Viewer は描画するだけ）と合わせるためと、Direct local でも同じ表示にするため、Producer で計算する。計算量は product あたり preview 点数程度で小さい。
-3. **較正は粗い chopper-wheel 法とした。** `Ta* = T_hot (ON − OFF) / (HOT − OFF)` で、HOT と OFF は直近に完了したブロックを使う。ON が OFF より先に来る順序にも対応する（最大 8 unit まで HOT/OFF を待つ）。`T_hot` の既定は 300 K。
+3. **較正は粗い chopper-wheel 法とした。** `Ta* = T_hot (ON − OFF) / (HOT − OFF)` で、HOT と OFF は直近に完了したブロックを使う。ON が OFF より先に来る順序にも対応する（最大 8 unit まで HOT/OFF を待つ）。`T_hot` の既定は 300 K。HOT − OFF が非正または非有限のチャンネルは除外し、全チャンネルが無効な ON は較正済みの数や平均に含めない。
 4. **current と running mean は同じ較正済み unit の列から作る。** running mean は channel ごとの逐次平均（`mean += (cur − mean) / n`、NaN を除く）で、全履歴を足し直さない。
 5. **TP ヒートマップは行ごとに色の範囲を決める。** board ごとに raw TP の桁が違うため、全 product で共通の範囲にすると変化が見えない。
 

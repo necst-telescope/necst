@@ -146,14 +146,13 @@ def main_producer(argv: Optional[List[str]] = None) -> int:
     if args.record_dir:
         producer = make(args.record_dir)
         if args.once:
-            producer.run_once()
-        else:
-            producer.run_follow(
-                poll_interval_sec=args.poll_interval,
-                idle_finish_sec=args.idle_finish_sec,
-                should_stop=stop.is_set,
-            )
-        return 0
+            return 0 if producer.run_once() else 1
+        finished = producer.run_follow(
+            poll_interval_sec=args.poll_interval,
+            idle_finish_sec=args.idle_finish_sec,
+            should_stop=stop.is_set,
+        )
+        return 0 if finished else 1
 
     # Watch mode: switch to a new session when a newer record appears.
     current: Optional[QuicklookProducer] = None
@@ -164,9 +163,10 @@ def main_producer(argv: Optional[List[str]] = None) -> int:
             last_check = now
             record = newest_record_dir(args.record_root, args.progress_root)
             if record is not None and (current is None or record != current.record_dir):
-                if current is not None:
-                    logging.info(f"new record {record}; finishing {current.session_id}")
-                    current.finish("done")
+                if current is not None and not current.finished:
+                    logging.info(f"new record {record}; closing {current.session_id}")
+                    if not (current.recording_finished() and current.finish("done")):
+                        current.finish("abort", "record changed before completion")
                 current = make(record)
                 logging.info(f"following {record} -> session {current.session_id}")
         if current is None or current.finished:
@@ -174,18 +174,28 @@ def main_producer(argv: Optional[List[str]] = None) -> int:
             continue
         try:
             processed = current.step()
+            if not current.record_fault:
+                if processed or current.state in ("error", "incomplete"):
+                    current.state = "running"
+                if (
+                    current.state == "running"
+                    and now - current.last_new_data_unix > args.idle_finish_sec
+                ):
+                    current.state = "idle"
             current.flush()
+            if not current.backlog() and current.recording_finished():
+                if current.finish("done"):
+                    continue
         except Exception as exc:
             current.state, current.last_error = "error", f"{type(exc).__name__}: {exc}"
             logging.exception("producer step failed")
             stop.wait(2.0)
             continue
-        if now - current.last_new_data_unix > args.idle_finish_sec:
-            current.finish("done")
-        elif not processed:
+        if not processed:
             stop.wait(args.poll_interval)
-    if current is not None:
-        current.finish("done")
+    if current is not None and not current.finished:
+        if not current.finish("abort", "producer stopped while watching the recorder"):
+            return 1
     return 0
 
 

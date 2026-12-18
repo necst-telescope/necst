@@ -1,5 +1,6 @@
 """Tests for necst.quicklook (ROS-free: producer, contract, mirror, viewer API)."""
 
+import errno
 import json
 import shutil
 import struct
@@ -159,6 +160,29 @@ class TestAccumulator:
         assert acc.n_completed == 1
         np.testing.assert_allclose(acc.current, 30.0)
 
+    @pytest.mark.parametrize("hot_offset", [0.0, -20.0])
+    def test_invalid_hot_off_never_counts_as_calibrated(self, hot_offset):
+        from necst.quicklook.status import evaluate
+
+        acc = self._acc()
+        off = np.full(64, 100.0)
+        for i, (mode, spectrum) in enumerate(
+            [
+                ("HOT", off + hot_offset),
+                ("OFF", off),
+                ("ON", off + 15.0),
+                ("OFF", off),
+                ("ON", off + 20.0),
+                ("OFF", off),
+            ]
+        ):
+            acc.add_record(float(i), mode, "one", spectrum, spectrum.mean(), 1.0)
+        row = evaluate({"p": acc})[0]
+        assert acc.current is None and acc.mean is None
+        assert row["n_completed_spectra"] == 0
+        assert row["n_invalid_calibration"] == 2
+        assert row["status"] == "warn" and row["calibration_state"] == "invalid"
+
     def test_integration_window_splits_on_block(self):
         acc = self._acc(mode="integration_window")
         hot, off = np.full(64, 380.0), np.full(64, 110.0)
@@ -288,9 +312,10 @@ class TestMirror:
         status = contract.read_json(contract.mirror_status_path(dest))
         assert status["sync_state"] in ("live", "delayed")
         assert contract.read_json(dest / "sessions/obs1/latest/product_status.json")
-        assert len(contract.SessionPaths(dest, "obs1").chunk_paths()) == len(
-            contract.SessionPaths(src, "obs1").chunk_paths()
-        )
+        src_paths = contract.SessionPaths(src, "obs1")
+        dest_paths = contract.SessionPaths(dest, "obs1")
+        assert len(dest_paths.chunk_paths()) == len(src_paths.chunk_paths()) > 0
+        assert dest_paths.flags_set() == ["done"]
         state = viewer.QuicklookViewer(dest).api_state({})
         assert state["data_source"]["data_source_mode"] == "rsync_mirror"
         assert not (src / "mirror_status.json").exists()
@@ -343,7 +368,7 @@ def test_bin_launcher_without_ros(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert time.time() - start < 120
-    assert (tmp_path / "ql" / "sessions" / "obs1" / "flags" / "done.flag").exists()
+    assert contract.SessionPaths(tmp_path / "ql", "obs1").flags_set() == ["done"]
 
 
 def test_viewer_marks_dead_mirror_stale(tmp_path):
@@ -369,3 +394,205 @@ def test_viewer_marks_dead_mirror_stale(tmp_path):
     producer.finish()
     source = viewer.QuicklookViewer(root).data_source()
     assert source["sync_lag_sec"] is None
+
+
+@pytest.mark.parametrize("failed_output", ["chunk", "tail"])
+def test_failed_output_retains_tp_and_does_not_finish(
+    tmp_path, monkeypatch, failed_output
+):
+    from necst.quicklook import producer as producer_module
+
+    record = create_record(tmp_path / "rec" / "obs1", duration_sec=10.0)
+    p = QuicklookProducer(record, tmp_path / "ql", chunk_sec=1.0)
+    assert p.step()
+    original = producer_module.atomic_write_npz
+
+    def fail(path, arrays):
+        is_chunk = path.parent.name == "timeseries"
+        if (failed_output == "chunk" and is_chunk) or (
+            failed_output == "tail" and path == p.paths.tp_tail
+        ):
+            raise OSError(errno.ENOSPC, "test disk full")
+        return original(path, arrays)
+
+    monkeypatch.setattr(producer_module, "atomic_write_npz", fail)
+    assert not p.finish()
+    assert p.paths.flags_set() == []
+    assert p.state == "output_error" and not p.finished
+    first = p.accumulators[p.products[0].product_id]
+    if failed_output == "chunk":
+        assert p.chunk_index == 0
+        assert first.peek_tp()["time"].size == first.n_records
+    else:
+        assert p.chunk_index == 1
+        assert not first.peek_tp()["time"].size
+
+    monkeypatch.setattr(producer_module, "atomic_write_npz", original)
+    assert p.finish()
+    series = viewer.SessionCache().tp_series(p.paths)
+    assert len(p.paths.chunk_paths()) == 1
+    assert series[0]["time"].size == first.n_records
+    assert p.paths.flags_set() == ["done"]
+
+
+def test_unconsumed_and_partial_inputs_are_not_marked_done(tmp_path):
+    record = create_record(tmp_path / "rec" / "obs1", duration_sec=10.0)
+    out = tmp_path / "ql"
+    p = QuicklookProducer(record, out, max_records_per_poll=1)
+    assert p.step()
+    assert p.backlog() > 0 and not p.finish()
+    assert p.state == "incomplete" and not p.paths.flags_set()
+    assert p.run_once() and p.paths.flags_set() == ["done"]
+
+    with next(record.glob("*.data")).open("ab") as fh:
+        fh.write(b"x")
+    restart = QuicklookProducer(record, out)
+    assert not restart.run_once()
+    assert restart.paths.flags_set() == []
+    assert "partial recording record" in restart.last_error
+
+
+def test_same_record_restart_rebuilds_without_copying_old_tp(tmp_path):
+    record = create_record(tmp_path / "rec" / "obs1", duration_sec=25.0)
+    out = tmp_path / "ql"
+    first = _run(record, out, chunk_sec=5.0, max_records_per_poll=32)
+    cache = viewer.SessionCache()
+    baseline = cache.tp_series(first.paths)
+    old_chunk_paths = list(first.paths.chunk_paths())
+    assert first.paths.flags_set() == ["done"] and old_chunk_paths
+
+    second = QuicklookProducer(record, out, chunk_sec=5.0, max_records_per_poll=32)
+    assert second.step()
+    assert not second.paths.flags_set()
+    assert not cache.tp_series(second.paths)
+    assert second.run_once()
+    assert second.generation != first.generation
+    assert all(path.is_file() for path in old_chunk_paths)
+    assert not set(old_chunk_paths) & set(second.paths.chunk_paths())
+    assert second.paths.flags_set() == ["done"]
+    for previous, rebuilt in zip(baseline, cache.tp_series(second.paths), strict=True):
+        np.testing.assert_array_equal(rebuilt["time"], previous["time"])
+        np.testing.assert_array_equal(rebuilt["tp"], previous["tp"])
+
+
+def test_follow_requires_matching_finished_progress(tmp_path):
+    record = create_record(tmp_path / "rec" / "obs1", duration_sec=10.0)
+    progress = tmp_path / "progress"
+    out = tmp_path / "ql"
+    p = QuicklookProducer(record, out, progress_root=progress)
+    contract.atomic_write_json(
+        progress / "current_observation_progress.json",
+        {"observation": {"record_name": "other"}, "lifecycle": {"state": "finished"}},
+    )
+    assert p.run_follow(idle_finish_sec=0)
+    assert p.paths.flags_set() == ["abort"]
+    assert not p.recording_finished()
+
+    complete = QuicklookProducer(record, out, progress_root=progress)
+    contract.atomic_write_json(
+        progress / "obs1" / "observation_progress.json",
+        {"observation": {"record_name": "obs1"}, "lifecycle": {"state": "finished"}},
+    )
+    assert complete.run_follow(idle_finish_sec=0)
+    assert complete.paths.flags_set() == ["done"]
+
+
+def test_shrunk_input_does_not_append_data_before_replay(tmp_path):
+    record = create_record(tmp_path / "rec" / "obs1", duration_sec=10.0)
+    p = QuicklookProducer(record, tmp_path / "ql")
+    assert p.step() and p.flush(force=True)
+    table = next(iter(p.tails.values()))
+    with table.data_path.open("r+b") as stream:
+        stream.truncate(table.record_size)
+    p.step()
+    assert p.state == "input_error"
+    assert not p.finish()
+    assert "replaced or truncated" in p.last_error
+    assert not p.paths.flags_set()
+
+
+def test_mirror_missing_chunks_hides_done_and_keeps_previous_tp(tmp_path):
+    t0 = 1000.0
+    source_record = create_record(
+        tmp_path / "rec" / "obs1", duration_sec=10.0, start_unix=t0
+    )
+    p = QuicklookProducer(source_record, tmp_path / "ql", chunk_sec=60.0)
+    assert p.step() and p.flush(force=True)
+    mirror_paths = contract.SessionPaths(tmp_path / "mirror", "obs1")
+    shutil.copytree(p.paths.dir, mirror_paths.dir)
+    cache = viewer.SessionCache()
+    old_time = cache.tp_series(mirror_paths)[0]["time"]
+    assert old_time.size
+
+    create_record(
+        source_record, duration_sec=10.0, start_unix=t0 + 10, write_sidecars=False
+    )
+    assert p.run_once()
+    shutil.copy2(p.paths.tp_tail, mirror_paths.tp_tail)
+    shutil.copytree(p.paths.flags, mirror_paths.flags)
+    assert not mirror_paths.flags_set()
+    np.testing.assert_array_equal(cache.tp_series(mirror_paths)[0]["time"], old_time)
+    shutil.copytree(p.paths.timeseries, mirror_paths.timeseries)
+    assert cache.tp_series(mirror_paths)[0]["time"].size == 2 * old_time.size
+    assert mirror_paths.flags_set() == ["done"]
+
+
+def test_mirror_custom_thresholds_applied_by_viewer(tmp_path):
+    now = time.time()
+    contract.atomic_write_json(
+        contract.mirror_status_path(tmp_path),
+        {
+            "last_success_unix": now - 15.0,
+            "last_sync_exit_code": 0,
+            "consecutive_failures": 0,
+            "thresholds": {
+                "delayed_sec": 50.0,
+                "stale_sec": 100.0,
+                "disconnected_failures": 5,
+            },
+        },
+    )
+    assert viewer.QuicklookViewer(tmp_path).data_source()["sync_state"] == "live"
+
+
+def test_range_fallback_is_reported_separately_from_effective_velocity():
+    product = catalog.Product(
+        product_id="p",
+        table_name="t",
+        saved_nchan=32,
+        rest_frequency_ghz=110.0,
+        sky_freq_ch0_hz=110e9,
+        sky_freq_step_hz=110e9 / catalog.C_KM_PER_S,
+    )
+    resolved = config.resolve_product_config(
+        product,
+        {"defaults": {"tp_ranges_kms": [[-3.1, -0.9]], "rms_ranges_kms": [[50, 60]]}},
+    )
+    assert resolved.range_basis == "mixed" and resolved.validation_state == "warn"
+    assert resolved.tp_range_basis == "velocity"
+    np.testing.assert_allclose(resolved.tp_effective_ranges_kms, [[-3, -1]])
+    assert resolved.rms_range_basis == "channel"
+    assert resolved.rms_effective_ranges_kms == []
+    assert resolved.rms_channel_ranges
+
+
+def test_legacy_tp_and_flags_still_readable(tmp_path):
+    paths = contract.SessionPaths(tmp_path, "legacy")
+    contract.atomic_write_json(paths.manifest, {"session_id": "legacy"})
+    contract.atomic_write_npz(
+        paths.chunk(1),
+        contract.tp_arrays_to_npz(
+            [
+                {
+                    "time": np.asarray([1.0, 2.0]),
+                    "tp": np.asarray([2.0, 3.0]),
+                    "mode": np.asarray([1, 2]),
+                    "finite": np.asarray([1.0, 1.0]),
+                }
+            ]
+        ),
+    )
+    paths.set_flag("done")
+    assert paths.flags_set() == ["done"]
+    prior = viewer.SessionCache().tp_series(paths)
+    np.testing.assert_array_equal(prior[0]["time"], [1.0, 2.0])

@@ -69,19 +69,34 @@ class SessionCache:
 
     def tp_series(self, paths: SessionPaths) -> List[Dict[str, np.ndarray]]:
         with self._lock:
-            chunk_paths = paths.chunk_paths()
-            try:
-                tail_mtime = paths.tp_tail.stat().st_mtime
-            except FileNotFoundError:
-                tail_mtime = 0.0
-            key = (tuple(p.name for p in chunk_paths), tail_mtime)
+            generation = paths.active_generation()
             cached = self._series.get(paths.session_id)
+            last_consistent = cached[1] if cached and cached[0][0] == generation else []
+            try:
+                tail_mtime = paths.tp_tail.stat().st_mtime_ns
+            except FileNotFoundError:
+                tail_mtime = 0
+            tail = read_npz(paths.tp_tail)
+            if generation:
+                # rsync can receive a new tail before its immutable chunks.
+                # Keep the last complete view of this generation in that case.
+                if not tail or str(tail.get("producer_generation", "")) != generation:
+                    return last_consistent
+                watermark = int(tail.get("closed_through", 0))
+                chunk_paths = [
+                    paths.chunk(i, generation) for i in range(1, watermark + 1)
+                ]
+                if any(not p.is_file() for p in chunk_paths):
+                    return last_consistent
+            else:
+                # Read recordings from before producer generations were introduced.
+                chunk_paths = paths.chunk_paths("")
+            key = (generation, tuple(p.name for p in chunk_paths), tail_mtime)
             if cached and cached[0] == key:
                 return cached[1]
-            parts: List[List[Dict[str, np.ndarray]]] = [
-                self._chunk(p) for p in chunk_paths
-            ]
-            tail = read_npz(paths.tp_tail)
+            parts = [self._chunk(p) for p in chunk_paths]
+            if generation and any(not p for p in parts):
+                return last_consistent
             if tail:
                 parts.append(npz_to_tp_arrays(tail))
             n = max((len(p) for p in parts), default=0)
@@ -186,16 +201,23 @@ class QuicklookViewer:
             if producer_running and isinstance(available, (int, float)):
                 lag = max(0.0, now - float(available))
             mirror["sync_lag_sec"] = lag
+            settings = mirror.get("thresholds") or {}
+            defaults = SyncThresholds()
+            thresholds = SyncThresholds(
+                delayed_sec=settings.get("delayed_sec", defaults.delayed_sec),
+                stale_sec=settings.get("stale_sec", defaults.stale_sec),
+                disconnected_failures=settings.get(
+                    "disconnected_failures", defaults.disconnected_failures
+                ),
+            )
             mirror["sync_state"] = classify(
                 exit_code=mirror.get("last_sync_exit_code"),
                 consecutive_failures=int(mirror.get("consecutive_failures") or 0),
                 last_success_unix=mirror.get("last_success_unix"),
                 sync_lag_sec=lag,
                 now=now,
-                thresholds=SyncThresholds(),
+                thresholds=thresholds,
             )
-            if not producer_running and mirror["sync_state"] == "delayed":
-                mirror["sync_state"] = "live"
             mirror["producer_state"] = source.get("producer_state")
             return mirror
         updated = source.get("updated_unix")

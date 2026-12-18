@@ -70,6 +70,12 @@ def evaluate(accumulators: Mapping[str, ProductAccumulator]) -> List[Dict[str, o
                 elif math.isfinite(ratio) and ratio >= WATCH_RATIO and status == "ok":
                     status = "watch"
                     reasons.append(f"RMS {ratio:.1f}x family median")
+                if acc.calibration_state in ("invalid", "partial"):
+                    status = "warn"
+                    reasons.append(f"{acc.calibration_state} HOT/OFF calibration")
+                elif not math.isfinite(acc.mean_rms) and status == "ok":
+                    status = "unknown"
+                    reasons.append("no finite calibrated RMS")
                 if acc.n_uncalibrated:
                     reasons.append(f"{acc.n_uncalibrated} ON units without HOT/OFF")
         rows.append(
@@ -81,6 +87,8 @@ def evaluate(accumulators: Mapping[str, ProductAccumulator]) -> List[Dict[str, o
                 "running_mean_rms_K": _num(acc.mean_rms),
                 "relative_rms_ratio": _num(ratio),
                 "n_completed_spectra": acc.n_completed,
+                "calibration_state": acc.calibration_state,
+                "n_invalid_calibration": acc.n_invalid_calibration,
                 "n_records": acc.n_records,
                 "latest_tp_raw": _num(acc.latest_tp),
                 "latest_obsmode": OBSMODE_NAMES.get(acc.latest_code, "OTHER"),

@@ -168,6 +168,17 @@ function drawModeBar() {
   ctx.fillStyle = '#b9c8d8'; ctx.font = '10px system-ui'; ctx.textAlign = 'right'; ctx.fillText('OBSMODE', m.l - 5, m.t + 11);
   const el = tpElapsed(); drawTimeTicks(ctx, m, w, h, el.t0, el.t1);
 }
+function formatRange(cfg, kind) {
+  const basis = cfg?.[`${kind}_range_basis`] || cfg?.range_basis;
+  if (basis === 'channel') return 'channel default';
+  if (basis !== 'velocity') return '--';
+  const effective = cfg[`${kind}_effective_ranges_kms`];
+  const ranges = effective || cfg[`${kind}_ranges_kms`] || [];
+  return ranges.length
+    ? ranges.map((r) => r.map((v) => fmt(v, 2)).join(':')).join(', ')
+      + (effective ? ' km/s' : ' km/s requested')
+    : '--';
+}
 function drawSelectedTP() {
   const canvas = $('selectedTP'); const {ctx, w, h} = fitCanvas(canvas, 165); clearCanvas(ctx, w, h);
   const tp = state.tp; const m = {...TP_TIME_MARGIN, t: 14, b: 43};
@@ -196,7 +207,7 @@ function drawSelectedTP() {
   drawAxes(ctx, m, w, h, 'elapsed time', 'selected TP', axis);
   const el = tpElapsed(); drawTimeTicks(ctx, m, w, h, el.t0, el.t1);
   const st = productStatus(state.product), cfg = productConfig(state.product);
-  const tpRange = cfg ? (cfg.range_basis === 'velocity' ? `${(cfg.tp_ranges_kms || []).map((r) => r.join(':')).join(', ')} km/s` : 'channel default') : '--';
+  const tpRange = formatRange(cfg, 'tp');
   $('tpMetrics').innerHTML = [
     metricHtml('Latest raw TP', fmt(st?.latest_tp_raw, 1), st ? `obsmode ${st.latest_obsmode}` : ''),
     metricHtml('Visible bins', String(n), `${fmt(tp.bin_sec, 2)} s/bin`),
@@ -249,7 +260,8 @@ function previewShades(product, cfg, axisLen) {
 }
 function drawSpectra() {
   const p = selectedProduct(), entry = p ? spectrumEntry(p.product_id) : null, cfg = p ? productConfig(p.product_id) : null;
-  const xlabel = entry?.meta?.axis_kind === 'channel' ? 'saved channel' : 'velocity [km/s]';
+  const frame = p?.velocity_frame ? ` ${p.velocity_frame}` : '';
+  const xlabel = p && !p.has_velocity ? 'saved channel' : `velocity${frame} [km/s]`;
   drawLinePlot($('rawSpectra'), [
     {data: entry?.hot, color: MODE_COLOR.HOT, width: 1.3},
     {data: entry?.off, color: MODE_COLOR.OFF, width: 1.3},
@@ -355,7 +367,7 @@ function renderSummary() {
   $('productText').textContent = p ? `${p.product_id} | ${p.line_name || ''} | ${p.frontend || ''} b${p.board_id}` : '--';
   $('producerText').textContent = `${prod.producer_state || '--'} / backlog ${prod.backlog_records ?? '--'}`;
   $('axisText').textContent = p ? `${p.saved_nchan} ch → ${p.preview_points} pts${p.has_velocity ? '' : ' (channel)'}` : '--';
-  $('rmsText').textContent = cfg ? (cfg.range_basis === 'velocity' ? (cfg.rms_ranges_kms || []).map((r) => r.join(':')).join(', ') + ' km/s' : 'channel default') : '--';
+  $('rmsText').textContent = formatRange(cfg, 'rms');
   const banner = $('banner'), flags = s.flags || [];
   const msgs = [];
   if (!s.session_id) msgs.push('No quicklook session found in the data root yet.');

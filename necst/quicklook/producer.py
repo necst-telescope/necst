@@ -12,6 +12,7 @@ import errno
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -78,9 +79,7 @@ def load_quicklook_section(
     return dict(section) if isinstance(section, Mapping) else {}
 
 
-def observation_type_for(
-    record_dir: Path, progress_root: Optional[os.PathLike] = None
-) -> str:
+def _progress_for(record_dir: Path, progress_root: Optional[os.PathLike] = None):
     candidates = [record_dir / "observation_progress.json"]
     if progress_root:
         root = Path(progress_root)
@@ -88,12 +87,24 @@ def observation_type_for(
         candidates.append(root / "current_observation_progress.json")
     for path in candidates:
         data = read_json(path, {}) or {}
-        obs = data.get("observation", {}) if isinstance(data, dict) else {}
-        if not isinstance(obs, dict):
+        if not isinstance(data, Mapping):
+            continue
+        obs = data.get("observation")
+        if not isinstance(obs, Mapping):
             continue
         name = str(obs.get("record_name", "")).strip("/")
-        if path.name.startswith("current_") and name and name != record_dir.name:
+        if (name and name != record_dir.name) or (
+            path.name.startswith("current_") and not name
+        ):
             continue
+        yield data
+
+
+def observation_type_for(
+    record_dir: Path, progress_root: Optional[os.PathLike] = None
+) -> str:
+    for data in _progress_for(record_dir, progress_root):
+        obs = data["observation"]
         if obs.get("type"):
             return str(obs["type"]).upper()
     return ""
@@ -119,6 +130,8 @@ class QuicklookProducer:
         self.output_root = Path(output_root)
         self.session_id = session_id or safe_session_id(self.record_dir.name)
         self.paths = SessionPaths(self.output_root, self.session_id)
+        # Replaying raw inputs must not append to the previous run's output.
+        self.generation = uuid.uuid4().hex
         self.quicklook_config = quicklook_config
         self.progress_root = progress_root
         self.observation_type = (observation_type or "").upper()
@@ -136,7 +149,8 @@ class QuicklookProducer:
         self.snapshot_path: Optional[Path] = None
         self.section: Dict[str, Any] = {}
         self.known_tables: set = set()
-        self.chunk_index = len(self.paths.chunk_paths())
+        self.chunk_index = 0
+        self.record_fault = ""
         self.chunk_start_time: Optional[float] = None
         self.last_write = 0.0
         self.last_new_data_unix = time.time()
@@ -201,7 +215,10 @@ class QuicklookProducer:
             )
             self.tails[product.table_name] = tails[product.table_name]
             added = True
-        self.known_tables = tables
+        # Failed header reads must not suppress later discovery of that table.
+        self.known_tables = {t for t in tables if not is_quicklook_table(t)} | set(
+            tails
+        )
         if added or not self.paths.manifest.exists():
             self._write_static()
         return added
@@ -210,6 +227,7 @@ class QuicklookProducer:
         manifest = {
             "schema_version": CONTRACT_SCHEMA_VERSION,
             "session_id": self.session_id,
+            "producer_generation": self.generation,
             "record_dir": str(self.record_dir),
             "record_name": self.record_dir.name,
             "observation_type": self.observation_type or "UNKNOWN",
@@ -244,6 +262,7 @@ class QuicklookProducer:
             current_session_path(self.output_root),
             {
                 "session_id": self.session_id,
+                "producer_generation": self.generation,
                 "record_dir": str(self.record_dir),
                 "state": "running",
                 "updated_unix": time.time(),
@@ -254,16 +273,36 @@ class QuicklookProducer:
     def step(self) -> int:
         """Read new records once. Returns the number of records processed."""
 
+        if self.record_fault:
+            self.state = "input_error"
+            return 0
+        if self.state == "output_error":
+            # Preserve the pending batch and leave further records on disk
+            # until the output volume can accept them again.
+            if not self.flush() or self.state == "output_error":
+                return 0
         self.discover()
         processed = 0
         for product in self.products:
             tail = self.tails.get(product.table_name)
             if tail is None:
                 continue
+            resets = tail.state.resets
             records = tail.poll(self.max_records_per_poll)
+            if tail.state.resets != resets:
+                self.record_fault = f"{tail.table_name} was replaced or truncated"
+                self.state, self.last_error = "input_error", self.record_fault
+                break
             if records.size == 0:
                 continue
-            self._feed(product, tail, records)
+            try:
+                self._feed(product, tail, records)
+            except (KeyError, TypeError, ValueError) as exc:
+                # This batch may already have modified an accumulator.
+                # Stop this generation rather than replaying it into that state.
+                self.record_fault = f"cannot decode {tail.table_name}: {exc}"
+                self.state, self.last_error = "input_error", self.record_fault
+                break
             processed += int(records.size)
         if processed:
             self.records_processed += processed
@@ -276,8 +315,7 @@ class QuicklookProducer:
         names = set(tail.columns)
         time_col = next((c for c in TIME_COLUMNS if c in names), None)
         if time_col is None:
-            self.last_error = f"table {tail.table_name} has no time column"
-            return
+            raise ValueError("missing time column")
         times = np.asarray(records[time_col], dtype=float)
         positions = (
             [decode_text(v) for v in records["position"]]
@@ -305,15 +343,16 @@ class QuicklookProducer:
         return max(times) if times else float("nan")
 
     # ---------------------------------------------------------------- output
-    def flush(self, force: bool = False, close_chunk: bool = False) -> None:
+    def flush(self, force: bool = False, close_chunk: bool = False) -> bool:
         now = time.time()
         if not force and now - self.last_write < self.write_interval_sec:
-            return
+            return True
         try:
+            if self.state == "output_error":
+                self.state = "input_error" if self.record_fault else "running"
             self._write_outputs(close_chunk=close_chunk)
             self.last_write = now
-            if self.state == "output_error":
-                self.state = "running"
+            return True
         except OSError as exc:
             self.write_errors += 1
             self.last_error = f"write failed: {exc}"
@@ -321,6 +360,7 @@ class QuicklookProducer:
             if exc.errno == errno.ENOSPC:
                 self.last_error = "output disk full; quicklook output suspended"
             logger.error(self.last_error)
+            return False
 
     def _write_outputs(self, close_chunk: bool) -> None:
         accs = [self.accumulators[p.product_id] for p in self.products]
@@ -332,14 +372,20 @@ class QuicklookProducer:
             if self.chunk_start_time is None:
                 self.chunk_start_time = t_min
             if close_chunk or t_max - self.chunk_start_time >= self.chunk_sec:
-                self.chunk_index += 1
+                next_index = self.chunk_index + 1
                 atomic_write_npz(
-                    self.paths.chunk(self.chunk_index),
-                    tp_arrays_to_npz([a.take_tp() for a in accs]),
+                    self.paths.chunk(next_index, self.generation),
+                    tp_arrays_to_npz(pending),
                 )
+                self.chunk_index = next_index
+                for acc in accs:
+                    acc.clear_tp()
                 self.chunk_start_time = None
                 pending = [a.peek_tp() for a in accs]
-        atomic_write_npz(self.paths.tp_tail, tp_arrays_to_npz(pending))
+        tail_snapshot = tp_arrays_to_npz(pending)
+        tail_snapshot["producer_generation"] = np.asarray(self.generation)
+        tail_snapshot["closed_through"] = np.asarray(self.chunk_index)
+        atomic_write_npz(self.paths.tp_tail, tail_snapshot)
 
         spectra: Dict[str, np.ndarray] = {"n_products": np.asarray(len(accs))}
         meta: List[Dict[str, Any]] = []
@@ -378,6 +424,7 @@ class QuicklookProducer:
         status = {
             "producer_state": self.state,
             "session_id": self.session_id,
+            "producer_generation": self.generation,
             "record_dir": str(self.record_dir),
             "observation_type": self.observation_type or "UNKNOWN",
             "records_processed": self.records_processed,
@@ -403,29 +450,86 @@ class QuicklookProducer:
         atomic_write_json(self.paths.producer_status, status)
         atomic_write_json(source_status_path(self.output_root), status)
 
-    def finish(self, flag: str = "done", message: str = "") -> None:
+    def recording_finished(self) -> bool:
+        """The progress writer marks finished after recorder-stop succeeds."""
+
+        for data in _progress_for(self.record_dir, self.progress_root):
+            lifecycle = data.get("lifecycle", {})
+            if isinstance(lifecycle, Mapping) and lifecycle.get("state") == "finished":
+                return True
+        return False
+
+    def _unprocessed_input(self) -> str:
+        if self.record_fault:
+            return self.record_fault
+        sources = {
+            p.stem
+            for ext in ("*.data", "*.header")
+            for p in self.record_dir.glob(ext)
+            if is_quicklook_table(p.stem)
+        }
+        unopened = sources - self.tails.keys()
+        if unopened:
+            return "unopened recording tables: " + ", ".join(sorted(unopened))
+        if not self.records_processed:
+            return "no complete spectral or TP records processed"
+        for name, tail in self.tails.items():
+            if not tail.data_path.is_file() or not tail.header_path.is_file():
+                return f"missing recording input: {name}"
+            try:
+                inode = tail.data_path.stat().st_ino
+            except FileNotFoundError:
+                return f"missing recording input: {name}"
+            if tail.state.inode not in (-1, inode):
+                return f"replaced recording input: {name}"
+            available = tail.available_records()
+            if tail.incomplete_tail_bytes:
+                return f"partial recording record: {name}"
+            if available != tail.state.records_read:
+                return f"unprocessed or changed input: {name}"
+        return ""
+
+    def _report_failed_finish(self, reason: str, state: str) -> bool:
+        self.state, self.last_error = state, reason
+        try:
+            self._write_status()
+        except OSError:
+            logger.warning("cannot write final producer status: %s", reason)
+        return False
+
+    def finish(self, flag: str = "done", message: str = "") -> bool:
         if self.finished:
-            return
+            return True
+        if flag == "done" and (reason := self._unprocessed_input()):
+            return self._report_failed_finish(reason, "incomplete")
         for acc in self.accumulators.values():
             acc.finish()
         self.state = "stopped" if flag == "done" else flag
-        self.flush(force=True, close_chunk=True)
+        if not self.flush(force=True, close_chunk=True):
+            return self._report_failed_finish(self.last_error, "output_error")
+        if flag == "done" and (reason := self._unprocessed_input()):
+            return self._report_failed_finish(reason, "incomplete")
         try:
-            self.paths.set_flag(flag, message)
             current = read_json(current_session_path(self.output_root), {}) or {}
-            if current.get("session_id") == self.session_id:
+            if current.get("producer_generation") == self.generation:
                 current.update({"state": self.state, "updated_unix": time.time()})
                 atomic_write_json(current_session_path(self.output_root), current)
+            self.paths.set_flag(
+                flag, message, self.generation, closed_through=self.chunk_index
+            )
         except OSError as exc:
-            self.last_error = f"cannot write final flags: {exc}"
+            return self._report_failed_finish(
+                f"cannot write final flags: {exc}", "output_error"
+            )
         self.finished = True
+        return True
 
-    def run_once(self) -> None:
-        """Offline mode: process everything that exists, then finish."""
+    def run_once(self) -> bool:
+        """Offline mode: process a finished recording, then publish completion."""
 
         while self.step():
             self.flush()
-        self.finish("done")
+        return self.finish("done")
 
     def run_follow(
         self,
@@ -433,13 +537,18 @@ class QuicklookProducer:
         poll_interval_sec: float = 0.5,
         idle_finish_sec: Optional[float] = None,
         should_stop=None,
-    ) -> None:
-        """Follow the record until stopped or idle for ``idle_finish_sec``."""
+    ) -> bool:
+        """Follow the recording; an idle timeout or process stop is not completion."""
 
-        while True:
+        while should_stop is None or not should_stop():
             try:
                 processed = self.step()
+                if self.state in ("error", "incomplete") and not self.record_fault:
+                    self.state = "running"
                 self.flush()
+                if not self.backlog() and self.recording_finished():
+                    if self.finish("done"):
+                        return True
             except Exception as exc:  # keep running; raw recording is unaffected
                 self.state = "error"
                 self.last_error = f"{type(exc).__name__}: {exc}"
@@ -450,13 +559,9 @@ class QuicklookProducer:
                     pass
                 time.sleep(max(1.0, poll_interval_sec))
                 continue
-            if self.state == "error":
-                self.state = "running"
-            if should_stop is not None and should_stop():
-                break
             idle = time.time() - self.last_new_data_unix
             if idle_finish_sec is not None and idle >= idle_finish_sec:
-                break
+                return self.finish("abort", "idle timeout without confirmed completion")
             if not processed:
                 time.sleep(poll_interval_sec)
-        self.finish("done")
+        return self.finish("abort", "producer stopped while following the recorder")

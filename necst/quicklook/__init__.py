@@ -15,4 +15,4 @@ viewer and mirror can run on an analysis PC without ROS. Design documents are
 in ``docs/quicklook``.
 """
 
-CONTRACT_SCHEMA_VERSION = "necst_quicklook_contract_v1"
+CONTRACT_SCHEMA_VERSION = "necst_quicklook_contract_v2"

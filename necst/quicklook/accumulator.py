@@ -171,6 +171,8 @@ class ProductAccumulator:
         self.mean_count: Optional[np.ndarray] = None
         self.n_completed = 0
         self.n_uncalibrated = 0
+        self.n_invalid_calibration = 0
+        self.calibration_state = "waiting"
         self.history_rms: List[Tuple[float, float, float]] = []
 
     # ------------------------------------------------------------------ input
@@ -296,13 +298,32 @@ class ProductAccumulator:
         if hot is None or off is None or not self.pending:
             return
         for unit in self.pending:
-            if unit.raw_on.size != hot.size or hot.size != off.size:
-                self.n_uncalibrated += 1
+            if (
+                unit.raw_on.size != hot.size
+                or hot.size != off.size
+                or not np.isfinite(self.config.t_hot_k)
+                or self.config.t_hot_k <= 0
+            ):
+                self.n_invalid_calibration += 1
+                self.calibration_state = "invalid"
                 continue
-            with np.errstate(invalid="ignore", divide="ignore"):
+            with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
                 denom = hot - off
-                cal = self.config.t_hot_k * (unit.raw_on - off) / denom
-            cal[~np.isfinite(cal)] = np.nan
+                valid = np.isfinite(denom) & (denom > 0)
+                cal = np.full(unit.raw_on.shape, np.nan)
+                np.divide(
+                    self.config.t_hot_k * (unit.raw_on - off),
+                    denom,
+                    out=cal,
+                    where=valid,
+                )
+            finite = np.isfinite(cal)
+            if not finite.any():
+                self.n_invalid_calibration += 1
+                self.calibration_state = "invalid"
+                continue
+            cal[~finite] = np.nan
+            self.calibration_state = "valid" if finite.all() else "partial"
             self._add_completed(unit, cal)
         self.pending = []
 
@@ -331,17 +352,10 @@ class ProductAccumulator:
     def mean_rms(self) -> float:
         return baseline_rms(self.mean, self.config.rms_channel_ranges)
 
-    def take_tp(self) -> Dict[str, np.ndarray]:
-        """Return and clear unflushed TP samples."""
+    def clear_tp(self) -> None:
+        """Release the samples after the caller has written the chunk."""
 
-        out = {
-            "time": np.asarray(self.tp_time, dtype=np.float64),
-            "tp": np.asarray(self.tp_value, dtype=np.float32),
-            "mode": np.asarray(self.tp_mode, dtype=np.uint8),
-            "finite": np.asarray(self.tp_finite, dtype=np.float32),
-        }
         self.tp_time, self.tp_value, self.tp_mode, self.tp_finite = [], [], [], []
-        return out
 
     def peek_tp(self) -> Dict[str, np.ndarray]:
         return {
