@@ -19,6 +19,7 @@ collect_ignore = [
     "ctrl/__init__.py",
     "docs/__init__.py",
     "procedures/__init__.py",
+    "quicklook/__init__.py",
 ]
 
 

@@ -3,7 +3,7 @@
 NECST/XFFTS Quicklook の参照用 Web シミュレータ（v3.12）および主要設計ドキュメントです。
 
 > **Note**
-> 現時点では本番の Quicklook バックエンド／フロントエンド実装は含まれておらず、既存の `console-demo.py` / `progress-demo.py` と同様にスタンドアロンで動作する参照用 UI シミュレータと設計仕様書のみを配置しています。
+> 本番の実装（Producer / rsync mirror / Viewer）は `necst/quicklook/` にあります。使い方と設計書からの変更点は [implementation_ja.md](implementation_ja.md) を参照してください。参照用 UI シミュレータ（v3.12）はそのまま残しています。
 
 ## 配置構成
 
@@ -20,6 +20,8 @@ python3 bin/quicklook-demo.py --open
 デフォルトでは `http://127.0.0.1:8093/` で起動します（`--host`, `--port` で変更可能）。
 
 ## 主要設計ドキュメント
+
+- [implementation_ja.md](implementation_ja.md) — 本実装（Phase 1〜5）の構成・使い方・設計書からの変更点
 
 - [master_plan_ja.md](master_plan_ja.md) — Quicklook 開発マスタープラン
 - [ui_and_data_contract_ja.md](ui_and_data_contract_ja.md) — UI 仕様およびデータ契約
