@@ -517,6 +517,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
       <div class="tile-head"><span>Observation</span></div>
       <div class="tile-value" id="obsTileValue">None</div>
       <div class="tile-sub" id="obsTileSub">No observation recorded</div>
+      <wa-button id="copyObsTileDir" variant="brand" appearance="plain" class="link" type="button" title="Copy the record directory name for analysis notebooks." hidden>Copy</wa-button>
     </div>
     <div class="tile" id="launcherTile">
       <div class="tile-head"><span>Launchers</span></div>
@@ -1626,6 +1627,8 @@ function updateObservationOutputBox(data) {
   if (!box || !nameEl || !metaEl) return;
   const info = observationOutputInfo(data || {});
   const hasName = Boolean(info.directoryName);
+  const tileCopyBtn = qs('copyObsTileDir');
+  if (tileCopyBtn) tileCopyBtn.hidden = !hasName;
   box.classList.toggle('visible', hasName);
   nameEl.textContent = hasName ? info.directoryName : 'not available yet';
   nameEl.title = hasName ? 'Directory name copied by the Copy button.' : 'Observation data directory is not available yet.';
@@ -1640,7 +1643,8 @@ function updateObservationOutputBox(data) {
     copyBtn.title = hasName ? 'Copy the directory name for analysis notebooks.' : 'No observation data directory is available yet.';
   }
 }
-async function copyObservationOutputDir() {
+async function copyObservationOutputDir(event) {
+  const btn = (event && event.currentTarget) || qs('copyObsOutputDir');
   const info = observationOutputInfo(state.lastStatus || {});
   const value = info.directoryName;
   if (!value) {
@@ -1651,7 +1655,6 @@ async function copyObservationOutputDir() {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(value);
       log(true, `Copied observation directory name: ${value}`);
-      const btn = qs('copyObsOutputDir');
       if (btn) {
         const old = btn.textContent;
         btn.textContent = 'Copied';
@@ -3268,6 +3271,7 @@ qs('clearStaleObs').addEventListener('click', async () => {
   if (!resp.ok) alert('Clear stale state failed: ' + (resp.reason || 'unknown reason'));
 });
 qs('copyObsOutputDir').addEventListener('click', copyObservationOutputDir);
+qs('copyObsTileDir').addEventListener('click', copyObservationOutputDir);
 qs('authorityButton').addEventListener('click', async () => {
   const resp = await fetch('/api/status');
   const data = await resp.json();
