@@ -6045,7 +6045,11 @@ function chopperState(snap) {
 }
 function chopperMismatch(snap) {
   // HOT needs the load inserted (IN); ON / OFF / SKY need it removed (OUT).
+  // Judge only while integrating in a running observation: activity.phase keeps
+  // its last value after the integration (and after the observation) ends.
   const a = snap?.activity || {};
+  if (String(snap?.lifecycle?.state || '').toLowerCase() !== 'running') return null;
+  if (String(a.data_state || '').toLowerCase() !== 'integrating') return null;
   if (a.live_motion_active === false) return null;
   const phase = String(a.phase || '').toUpperCase();
   const state = chopperState(snap);
