@@ -2619,7 +2619,9 @@ async function loadServerObsRoots() {
       info.textContent = 'NECST-side file chooser: no readable locations are available.';
     }
   } catch (err) {
-    await useDemoObsBrowser(String(err && err.message ? err.message : err));
+    const reason = String(err && err.message ? err.message : err);
+    if (demoObsAllowed()) await useDemoObsBrowser(reason);
+    else if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
   }
 }
 function formatFileSize(size) {
@@ -2679,6 +2681,8 @@ function demoPreviewFile(path) {
   const text = node.text || '';
   return {ok: true, path: p, directory: dirnameOf(p), filename: basenameOf(p), text, size_bytes: text.length, returned_bytes: text.length, line_count: text.split('\n').length, truncated: false};
 }
+// The real console must never show sample files, even if a folder cannot be opened.
+function demoObsAllowed() { return !window.NECST_CONSOLE_CONFIG; }
 async function useDemoObsBrowser(reason) {
   state.demoObsBrowser = true;
   const roots = demoObsRootsPayload();
@@ -2721,7 +2725,7 @@ async function browseServerObs(dir) {
   if (!browseDir) {
     if (info) info.textContent = 'NECST-side file chooser: choose a root or folder.';
     list.innerHTML = '<div class="file-empty">No readable NECST-side location is available.</div>';
-    return;
+    return false;
   }
   try {
     if (info) info.textContent = 'NECST-side file chooser: loading...';
@@ -2739,13 +2743,16 @@ async function browseServerObs(dir) {
     setDirectoryDatalist([data.directory, ...(state.serverObsRoots || []).map(r => r.path)]);
     renderServerObsEntries(entries, data.directory || browseDir);
     if (info) info.textContent = `${state.demoObsBrowser ? 'Demo ' : ''}NECST-side file chooser: ${entries.length} item(s) in ${data.directory || browseDir}`;
+    return true;
   } catch (err) {
-    if (!state.demoObsBrowser) {
-      await useDemoObsBrowser(String(err && err.message ? err.message : err));
-      return;
+    const reason = String(err && err.message ? err.message : err);
+    if (!state.demoObsBrowser && demoObsAllowed()) {
+      await useDemoObsBrowser(reason);
+      return true;
     }
     list.innerHTML = '<div class="file-empty">Cannot open this folder. Check the path.</div>';
-    if (info) info.textContent = 'NECST-side file chooser error: ' + err;
+    if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
+    return false;
   }
 }
 async function previewServerObsFile(path) {
@@ -2777,7 +2784,7 @@ async function previewServerObsFile(path) {
 }
 
 // The chooser is shared: Observation (default) or the obs file field of Allan.
-function openObsChooser(target = 'observation') {
+async function openObsChooser(target = 'observation') {
   const modal = qs('obsChooserModal');
   if (!modal) return;
   state.obsChooserTarget = target;
@@ -2785,12 +2792,13 @@ function openObsChooser(target = 'observation') {
   state.selectedObsPath = /\.(obs|toml)$/i.test(chosen) ? chosen : '';
   qs('useSelectedObs').disabled = !state.selectedObsPath;
   modal.open = true;
-  const current = chosen || qs('serverObsDir').value.trim() || (qs('serverObsRoot') ? qs('serverObsRoot').value : '');
-  if (current) {
-    const dir = current.match(/\.(obs|toml)$/i) ? dirnameOf(current) : current;
-    browseServerObs(dir);
-  } else {
-    loadServerObsRoots();
+  // Start from the first folder that can be opened.
+  if (!(state.serverObsRoots || []).length) await loadServerObsRoots();
+  const folderOf = path => /\.(obs|toml)$/i.test(path) ? dirnameOf(path) : path;
+  const folders = [chosen, qs('obsPath').value.trim(), qs('serverObsDir').value.trim(), qs('serverObsRoot').value]
+    .map(folderOf).filter(path => path.startsWith('/'));
+  for (const folder of new Set(folders)) {
+    if (await browseServerObs(folder)) break;
   }
   setTimeout(() => { try { qs('serverObsDir').focus(); } catch (_) {} }, 0);
 }
