@@ -2969,7 +2969,7 @@ def compact_value(value: Any) -> str:
 
 def compact_record_name(value: Any, *, max_len: int = 24) -> str:
     text = str(value or "-")
-    for prefix in ("necst_otf_", "necst_rsky_", "necst_skydip_", "necst_"):
+    for prefix in ("necst_otf_", "necst_rsky_", "necst_skydip_", "necst_allan_", "necst_"):
         if text.startswith(prefix) and len(text) > max_len:
             text = text[len(prefix) :]
             break
@@ -4515,7 +4515,7 @@ function val(v, label='', key='') {
 }
 function shortRecordName(v, maxLen=26) {
   let s = String(v ?? '-');
-  for (const p of ['necst_otf_', 'necst_rsky_', 'necst_skydip_', 'necst_']) {
+  for (const p of ['necst_otf_', 'necst_rsky_', 'necst_skydip_', 'necst_allan_', 'necst_']) {
     if (s.startsWith(p) && s.length > maxLen) { s = s.slice(p.length); break; }
   }
   if (s.length <= maxLen) return s;

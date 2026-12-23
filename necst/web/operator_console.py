@@ -57,6 +57,7 @@ LIVE_WRITE_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
     "chopper_in",
     "chopper_out",
     "chopper_alarm_reset",
@@ -80,6 +81,7 @@ EXCLUSIVE_START_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
 }
 
 # Short server-side mutex for Start-like commands.  This closes the gap where
@@ -1161,7 +1163,7 @@ def _obslog_result(ok: bool, action: str, data: Mapping[str, Any]) -> str:
         return "failed"
     if action == "start_observation":
         return "running"
-    if action == "run_rsky" or action == "run_skydip":
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         return "running"
     if action == "abort_observation":
         return "aborted"
@@ -1220,6 +1222,7 @@ def _obslog_event_for_action(action: str) -> Optional[str]:
         "stop_tracking": "target_tracking_stop_clicked",
         "run_rsky": "rsky_start_clicked",
         "run_skydip": "skydip_start_clicked",
+        "run_allan": "allan_start_clicked",
         "chopper_in": "chopper_in_clicked",
         "chopper_out": "chopper_out_clicked",
         "chopper_status": "chopper_status_clicked",
@@ -1256,6 +1259,8 @@ def _obslog_mode_for_action(
         return "RSky"
     if action in {"run_skydip"}:
         return "SkyDip"
+    if action in {"run_allan"}:
+        return "Allan"
     if action.startswith("chopper_"):
         return "Chopper"
     if action in {
@@ -1295,7 +1300,7 @@ def _obslog_action_text(
             or "target"
         )
         return str(target)
-    if action in {"run_rsky", "run_skydip"}:
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         return ", ".join(f"{k}={v}" for k, v in params.items() if v not in (None, ""))
     if action in {"chopper_in", "chopper_out"}:
         return action.replace("chopper_", "chopper ").upper()
@@ -1585,7 +1590,7 @@ def _refresh_processes_and_log(state: OperatorConsoleState) -> None:
         if record.category == "calibration" and not state.process_registry.active(
             category="calibration"
         ):
-            if state.last_active_task in {"RSky", "SkyDip"}:
+            if state.last_active_task in {"RSky", "SkyDip", "Allan"}:
                 state.last_active_task = "none"
             if state.last_manual_state == "calibration":
                 state.last_manual_state = "idle"
@@ -2782,6 +2787,7 @@ def dispatch_action(
         "start_observation",
         "run_rsky",
         "run_skydip",
+        "run_allan",
         "chopper_in",
         "chopper_out",
         "chopper_alarm_reset",
@@ -3140,6 +3146,63 @@ def dispatch_action(
                 category="calibration",
                 data=data,
                 label="calibration:SkyDip",
+            )
+            if release_notice:
+                message = f"{release_notice}; {message}"
+        return ok, message, data
+
+    if action == "run_allan":
+        validate_site_capability(state, "allan", action_label="Allan")
+        dry_run = state.action_mode == "dry-run"
+        actions = _load_operator_actions()
+        allan_params = {
+            "load": params.get("load", "hot"),
+            "time_min": params.get("time_min", 60),
+            "settle": params.get("settle", 30),
+            "cal": params.get("cal", 10),
+            "channel": params.get("ch"),
+            "obs_file": params.get("obs"),
+            "az": params.get("az"),
+            "el": params.get("el"),
+        }
+        if any(params.get(key) not in (None, "") for key in ("az", "el")):
+            validate_mount_target(params, state.site_summary.mount_limits)
+        if not dry_run:
+            preflight = actions.run_allan(**allan_params, background=True, dry_run=True)
+            pre_ok, pre_message, pre_data = _result_to_response(preflight)
+            if not pre_ok:
+                pre_data["preflight_before_authority_release"] = True
+                return False, pre_message, pre_data
+        release_notice = _release_before_subprocess_if_needed(state, session_id)
+        stdout_path, stderr_path = _launcher_log_paths(state, "run_allan")
+        result = actions.run_allan(
+            **allan_params,
+            background=True,
+            dry_run=dry_run,
+            stdout_path=stdout_path,
+            stderr_path=stderr_path,
+        )
+        ok, message, data = _result_to_response(result)
+        if ok and not dry_run:
+            _mark_exclusive_start_guard(
+                state,
+                action=action,
+                session_id=session_id,
+                message="Allan",
+            )
+            _clear_safety_release_request(state)
+            state.last_launcher_failure = {}
+            state.last_command_az = None
+            state.last_command_el = None
+            _clear_last_mount_target(state)
+            state.last_manual_state = "calibration"
+            state.last_active_task = "Allan"
+            _register_launcher_if_needed(
+                state,
+                action=action,
+                category="calibration",
+                data=data,
+                label="calibration:Allan",
             )
             if release_notice:
                 message = f"{release_notice}; {message}"

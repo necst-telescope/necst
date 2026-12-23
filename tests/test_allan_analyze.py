@@ -1,0 +1,70 @@
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+path = Path(__file__).parents[1] / "bin" / "allan_analyze.py"
+spec = importlib.util.spec_from_file_location("allan_analyze", path)
+allan = importlib.util.module_from_spec(spec)
+sys.modules["allan_analyze"] = allan
+spec.loader.exec_module(allan)
+
+
+def test_allan_variance_by_hand():
+    x = np.array([10.0, 12, 11, 13])[:, None]
+    assert allan.allan_variance(x, 1)[0] == pytest.approx(1.5)
+    assert allan.allan_variance(x, 2)[0] == pytest.approx(0.5)
+
+
+def test_gap_is_not_bridged():
+    x = np.array([0.0, 0, np.nan, 100, 100])[:, None]
+    avar, n_pairs = allan.allan_variance(x, 1)
+    assert avar == pytest.approx(0)
+    assert n_pairs == 2
+
+
+def test_regular_grid():
+    index, dt = allan.regular_grid(np.array([0, 0.1, 0.2, 0.5, 0.6]) + 1.8e9)
+    assert index.tolist() == [0, 1, 2, 5, 6]
+    assert dt == pytest.approx(0.1, rel=1e-4)
+
+
+def test_white_noise():
+    rng = np.random.default_rng(0)
+    n_ch, channel_hz, dt = 64, 1e5, 0.1
+    spectra = 5 * (1 + rng.normal(size=(20000, n_ch)) / np.sqrt(channel_hz * dt))
+    total, narrow, wide = allan.analyze(
+        np.array_split(spectra, 7), np.arange(20000), dt, channel_hz, {"1": 1, "8": 8}
+    )
+    assert total.bandwidth_hz == pytest.approx(n_ch * channel_hz)
+    assert wide.bandwidth_hz == pytest.approx(8 * channel_hz)
+    for curve in (total, narrow, wide):
+        short = curve.tau < 2
+        assert curve.avar[short] == pytest.approx(curve.white[short], rel=0.1)
+        assert curve.limit == ">"
+
+
+def test_allan_time_of_random_walk():
+    rng = np.random.default_rng(0)
+    white, walk, dt = 1e-3, 3e-5, 0.1
+    x = 1 + white * rng.normal(size=50000) + walk * np.cumsum(rng.normal(size=50000))
+    curve = allan.make_curve("", x[:, None], dt, 1 / (white**2 * dt))
+    # white**2 / m + walk**2 * m / 3 is the minimum at this time.
+    assert curve.limit == ""
+    assert curve.tau_a == pytest.approx(np.sqrt(3) * white / walk * dt, rel=0.3)
+
+
+def test_channel_widths(capsys):
+    widths = allan.channel_widths([0, 1, 1000], 76296.27, 115.2712018e9, 1612)
+    assert list(widths.values()) == [1, 5]
+    assert allan.channel_widths([1], 76296.27, None, 1612) == {}
+
+
+def test_run_info_with_recorder_header(tmp_path):
+    header = "# Original file: allan_run.json\n# Recorded time: 1.0\n"
+    text = header + json.dumps({"completed": True}, indent=2)
+    (tmp_path / "allan_run.json").write_text(text)
+    assert allan.load_run_info(tmp_path) == {"completed": True}
