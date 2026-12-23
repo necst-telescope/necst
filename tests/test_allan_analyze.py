@@ -47,6 +47,24 @@ def test_white_noise():
         assert curve.limit == ">"
 
 
+def test_invalid_spectra_are_ignored(capsys):
+    rng = np.random.default_rng(0)
+    n_ch, channel_hz, dt = 64, 1e5, 0.1
+    spectra = 5 * (1 + rng.normal(size=(5000, n_ch)) / np.sqrt(channel_hz * dt))
+    spectra[[0, 100, 101]] = 0
+    spectra[200, 3] = np.nan
+    curves = allan.analyze([spectra], np.arange(5000), dt, channel_hz, {"1": 1})
+    assert "4 of 5000 spectra" in capsys.readouterr().out
+    for curve in curves:
+        short = curve.tau < 1
+        assert curve.avar[short] == pytest.approx(curve.white[short], rel=0.15)
+
+
+def test_board_without_signal():
+    with pytest.raises(ValueError, match="Too few valid spectra"):
+        allan.analyze([np.zeros((100, 8))], np.arange(100), 0.1, 1e5, {"1": 1})
+
+
 def test_allan_time_of_random_walk():
     rng = np.random.default_rng(0)
     white, walk, dt = 1e-3, 3e-5, 0.1
@@ -55,6 +73,15 @@ def test_allan_time_of_random_walk():
     # white**2 / m + walk**2 * m / 3 is the minimum at this time.
     assert curve.limit == ""
     assert curve.tau_a == pytest.approx(np.sqrt(3) * white / walk * dt, rel=0.3)
+
+
+def test_select():
+    name = "xffts-board1__12CO_J2_1 12CO J=2-1"
+    assert allan.is_selected(name, None)
+    assert allan.is_selected(name, ["board3", "board1"])
+    assert allan.is_selected(name, ["12co"])
+    assert not allan.is_selected(name, ["J1_0"])
+    assert not allan.is_selected("xffts-board10", ["board1"])
 
 
 def test_channel_widths(capsys):
