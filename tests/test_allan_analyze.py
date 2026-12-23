@@ -75,8 +75,15 @@ def test_allan_time_of_random_walk():
     assert curve.tau_a == pytest.approx(np.sqrt(3) * white / walk * dt, rel=0.3)
 
 
+def test_display_name():
+    name = "xffts-board1__12CO_J2_1"
+    assert allan.display_name(name, "12CO J=2-1") == name
+    assert allan.display_name("xffts-board1", "CO") == "xffts-board1 CO"
+    assert allan.display_name("xffts-board1", None) == "xffts-board1"
+
+
 def test_select():
-    name = "xffts-board1__12CO_J2_1 12CO J=2-1"
+    name = "xffts-board1__12CO_J2_1"
     assert allan.is_selected(name, None)
     assert allan.is_selected(name, ["board3", "board1"])
     assert allan.is_selected(name, ["12co"])

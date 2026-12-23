@@ -362,6 +362,17 @@ def write_csv(results: Dict[str, List[Curve]], path: Path) -> None:
                     )
 
 
+def display_name(table: str, line: Optional[str]) -> str:
+    """Add the line name unless the table name already contains it."""
+
+    def simplify(text: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", text.lower())
+
+    if not line or simplify(line) in simplify(table):
+        return table
+    return f"{table} {line}"
+
+
 def is_selected(name: str, select: Optional[List[str]]) -> bool:
     """Whether the name contains any of the words. ``board1`` excludes ``board10``."""
     return not select or any(
@@ -394,9 +405,7 @@ def analyze_record(
             continue
         suffix = "data-spectral-" + table_name.split("-data-spectral-")[1]
         stream = streams.get(suffix, {})
-        name = " ".join(
-            filter(None, [suffix[len("data-spectral-") :], stream.get("name")])
-        )
+        name = display_name(suffix[len("data-spectral-") :], stream.get("name"))
         if not is_selected(name, select):
             excluded.append(name)
             continue
