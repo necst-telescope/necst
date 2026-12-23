@@ -152,6 +152,7 @@ def _check_status(base_url: str, timeout: float) -> Tuple[List[SmokeItem], JsonD
         "observation_start",
         "rsky",
         "skydip",
+        "allan",
         "chopper_status",
         "chopper_move",
         "chopper_maintenance",
@@ -450,12 +451,17 @@ def run_smoke_test(
             and sync.get("status") in {"ok", "warn", "bad", "unknown"}
             and isinstance(sync.get("hosts"), list)
         )
-        items.append(_item(
-            "time_sync_endpoint", valid,
-            "NTP health response valid" if valid else "Invalid NTP health response",
-        ))
+        items.append(
+            _item(
+                "time_sync_endpoint",
+                valid,
+                "NTP health response valid" if valid else "Invalid NTP health response",
+            )
+        )
     except Exception as exc:
-        items.append(_item("time_sync_endpoint", False, f"/api/time-sync failed: {exc}"))
+        items.append(
+            _item("time_sync_endpoint", False, f"/api/time-sync failed: {exc}")
+        )
 
     self_items, raw_self = _check_self_check(base_url, timeout)
     items.extend(self_items)
