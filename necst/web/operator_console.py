@@ -1760,6 +1760,17 @@ def _reset_local_console_state(
     return bool(data.get("ok")), message, data
 
 
+def _observation_progress_running(lifecycle: str, percent: Any) -> bool:
+    """Whether the progress snapshot describes an observation still in progress.
+
+    The percentage stays in the snapshot after the observation, so it only counts
+    when the lifecycle doesn't tell the observation has ended.
+    """
+    if lifecycle in {"finished", "aborted", "error", "failed"}:
+        return False
+    return lifecycle not in {"", "idle", "unknown"} or percent is not None
+
+
 def _stale_observation_state(
     state: OperatorConsoleState,
     status_state: Mapping[str, Any],
@@ -1789,16 +1800,7 @@ def _stale_observation_state(
     )
     lifecycle = str(system.get("state") or "unknown").strip().lower()
     percent = progress.get("percent")
-    nonfinal_lifecycle = lifecycle not in {
-        "",
-        "idle",
-        "unknown",
-        "finished",
-        "aborted",
-        "error",
-        "failed",
-    }
-    progress_running = bool(nonfinal_lifecycle or percent is not None)
+    progress_running = _observation_progress_running(lifecycle, percent)
     active_categories = _active_launcher_categories(state)
     active_launcher = bool(
         active_categories.intersection({"observation", "calibration"})
@@ -3503,10 +3505,7 @@ def _operator_status_to_v7_status(
             age_text = "unknown"
 
     percent = progress.get("percent")
-    observation_progress_running = (
-        sys_state not in {"idle", "finished", "aborted", "error", "unknown"}
-        or percent is not None
-    )
+    observation_progress_running = _observation_progress_running(sys_state, percent)
     monitor_status = (
         state.progress_monitor.status(check_external=False).to_dict()
         if state.progress_monitor is not None
