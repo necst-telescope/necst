@@ -156,6 +156,25 @@ small { color: var(--faint); }
 .node-health-row .name { overflow-wrap: anywhere; word-break: break-word; color: var(--faint); }
 .node-health-note { color: var(--faint); overflow-wrap: anywhere; word-break: break-word; }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.header.compact .header-inner {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 4px 10px;
+}
+.header.compact .title h1 { font-size: 14px; }
+.header.compact .title .subtitle { display: none; }
+.header.compact .status-line {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  margin-top: 3px;
+  padding-bottom: 2px;
+}
+.header.compact .status-line .badge { min-height: 20px; padding: 2px 6px; font-size: 10px; }
+.header.compact .node-health { display: none; }
+.header.compact .header-actions { gap: 4px; }
+.header.compact .header-actions button { min-height: 34px; padding: 6px 8px; font-size: 12px; }
+.header.compact .stop-button { width: auto; min-width: 72px; }
 .badge {
   display: inline-flex;
   align-items: center;
@@ -295,6 +314,7 @@ button.recovery-danger:hover:not(:disabled) { background:#6b2b36; border-color:r
 .compact-list { display: grid; gap: 6px; }
 .kv { display: grid; grid-template-columns: 142px 1fr; gap: 8px; color: var(--muted); }
 .kv b { color: var(--text); font-weight: 600; }
+.kv b.bad { color: var(--bad); }
 .log {
   height: 260px;
   overflow: auto;
@@ -697,6 +717,7 @@ summary { cursor: pointer; color: var(--muted); }
 
 @media (max-width: 1050px) {
   .header-inner { grid-template-columns: 1fr; }
+  .header.compact .header-inner { grid-template-columns: minmax(0, 1fr) auto; }
   .main-grid { grid-template-columns: 1fr; }
   .card.sticky { position: static; }
   .run-bar { position: static; grid-template-columns: 1fr; }
@@ -706,11 +727,12 @@ summary { cursor: pointer; color: var(--muted); }
   .launcher-failure .failure-actions { justify-content: flex-start; }
   .row, .row3 { grid-template-columns: 1fr; }
   .stop-button { width: 100%; }
+  .header.compact .stop-button { width: auto; }
 }
 </style>
 </head>
 <body>
-<header class="header">
+<header class="header" id="consoleHeader">
   <div class="header-inner">
     <div class="header-main">
       <div class="title">
@@ -934,6 +956,19 @@ summary { cursor: pointer; color: var(--muted); }
             <button id="moveMount" class="primary" disabled title="Send a mechanical mount Az/El move only after client and server validation pass.">Move mount</button>
             <button id="dryRunMount" class="secondary" disabled title="Validate and log the mount command without changing demo state.">Dry-run</button>
           </div>
+          <details id="antennaRemoteDetails">
+            <summary>1.85 m LOCAL / REMOTE</summary>
+            <div>
+              <div class="compact-list" style="margin:12px 0">
+                <div class="kv"><span>DO request state</span><b id="antennaRemoteStatus">unknown</b></div>
+              </div>
+              <div class="notice bad" id="antennaRemoteError" hidden></div>
+              <div class="actions">
+                <button id="antennaLocal" class="secondary" type="button">LOCAL (Remote OFF)</button>
+                <button id="antennaRemote" class="secondary" type="button">REMOTE (Remote ON)</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div id="targetPanel" class="panel">
@@ -1238,6 +1273,7 @@ const state = {
   pendingOperation: null,
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
+  lastAntennaRemoteResult: null,
   demoObsBrowser: false,
   selectedObsPath: "",
   progressLaunch: {active: false, openedUrl: "", message: ""}
@@ -1727,6 +1763,72 @@ function updateChopperButtons(chopper) {
   const outButton = qs('chopperOut');
   if (inButton) inButton.title = isIn ? 'Current chopper state is IN.' : 'Move chopper to IN.';
   if (outButton) outButton.title = isOut ? 'Current chopper state is OUT.' : 'Move chopper to OUT.';
+}
+
+function updateAntennaRemoteStatus(remoteStatus) {
+  const status = remoteStatus || {};
+  const remote = status.remote;
+  const requestedLabel = remote === true ? 'REMOTE requested' : (remote === false ? 'LOCAL requested' : 'unknown');
+  const confirmed = status.physical_state_confirmed === true;
+  const lastResult = state.lastAntennaRemoteResult || {};
+  const failed = lastResult.status === 'error';
+  const simulated = lastResult.status === 'simulated';
+  const pending = lastResult.status === 'pending';
+  const succeeded = lastResult.status === 'success';
+  const requestedMode = lastResult.remote === true ? 'REMOTE' : (lastResult.remote === false ? 'LOCAL' : 'unknown');
+  const topicMode = remote === true ? 'REMOTE' : (remote === false ? 'LOCAL' : 'unknown');
+  const el = qs('antennaRemoteStatus');
+  if (el) {
+    el.textContent = failed
+      ? `ERROR requesting ${requestedMode} · last DO: ${requestedLabel}`
+      : (pending
+        ? `REQUESTING ${lastResult.remote === true ? 'REMOTE' : 'LOCAL'}...`
+        : (succeeded
+          ? `${requestedMode} accepted · current DO: ${topicMode}`
+          : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`)));
+    el.classList.toggle('bad', failed);
+    el.classList.toggle('warn', pending);
+    el.title = failed ? String(lastResult.reason || 'Remote switch request failed') : '';
+  }
+  const errorEl = qs('antennaRemoteError');
+  if (errorEl) {
+    if (failed) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice bad';
+      errorEl.textContent = `${requestedMode} request failed: ${lastResult.reason || 'unknown error'}`;
+    } else if (simulated) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Dry run only: ${lastResult.reason || 'no DO output was written'}`;
+    } else if (pending) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Waiting for the ${requestedMode} service response. The DO output has not been confirmed.`;
+    } else if (succeeded && typeof remote === 'boolean' && remote !== lastResult.remote) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `${requestedMode} service request succeeded, but the latest DO status Topic still reports ${topicMode}.`;
+    } else {
+      errorEl.hidden = true;
+      errorEl.className = 'notice';
+      errorEl.textContent = '';
+    }
+  }
+  setActionButtonCurrent('antennaLocal', remote === false, 'LOCAL (current request)', 'LOCAL (Remote OFF)');
+  setActionButtonCurrent('antennaRemote', remote === true, 'REMOTE (current request)', 'REMOTE (Remote ON)');
+}
+
+function restoreAntennaRemoteResult(data) {
+  if (state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending') return;
+  const entries = Array.isArray(data && data.log) ? data.log : [];
+  const entry = entries.find(item => item && item.action === 'set_antenna_remote');
+  if (!entry) return;
+  const result = entry.data && typeof entry.data === 'object' ? entry.data : {};
+  state.lastAntennaRemoteResult = {
+    status: result.dry_run === true ? 'simulated' : (entry.ok === true ? 'success' : 'error'),
+    remote: typeof result.remote === 'boolean' ? result.remote : undefined,
+    reason: String(entry.message || '')
+  };
 }
 
 function basenameFromPath(path) {
@@ -2306,6 +2408,43 @@ function applyCapabilities(data) {
   setDisabled('chopperAlarmReset', maintDisabled);
   setDisabled('chopperHome', maintDisabled);
   setDisabled('chopperRecover', maintDisabled);
+  const manualState = String(data.manual_state || '').trim().toLowerCase();
+  const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
+  const remoteRequestPending = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending';
+  const remoteSwitchDisabled = caps.antenna_remote_switch === false || liveGuarded || motionActive || remoteRequestPending;
+  const remoteDetails = qs('antennaRemoteDetails');
+  if (remoteDetails) remoteDetails.style.display = caps.antenna_remote_switch === false ? 'none' : '';
+  setDisabled('antennaLocal', remoteSwitchDisabled);
+  setDisabled('antennaRemote', remoteSwitchDisabled);
+  if (remoteRequestPending) {
+    qs('antennaLocal').title = 'Waiting for the previous LOCAL/REMOTE service request to finish.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (motionActive) {
+    qs('antennaLocal').title = 'Stop antenna control and wait until motion is idle before changing Remote mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else {
+    qs('antennaLocal').title = 'Write the Remote OFF vector [0, 0, 0, 0].';
+    qs('antennaRemote').title = 'Write the Remote ON vector [1, 1, 0, 0].';
+  }
+  const resultStatus = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status;
+  const remoteNotice = qs('antennaRemoteError');
+  if (remoteNotice && !['error', 'pending', 'simulated'].includes(resultStatus)) {
+    let reason = '';
+    if (liveGuarded) {
+      reason = 'LOCAL/REMOTE switching is disabled by the live write guard.';
+    } else if (motionActive) {
+      reason = `LOCAL/REMOTE switching is disabled while antenna motion is active (stage: ${manualState || 'unknown'}).`;
+    }
+    if (reason) {
+      remoteNotice.hidden = false;
+      remoteNotice.className = 'notice warn';
+      remoteNotice.textContent = reason;
+    } else if (resultStatus !== 'success') {
+      remoteNotice.hidden = true;
+      remoteNotice.className = 'notice bad';
+      remoteNotice.textContent = '';
+    }
+  }
   setDisabled('startTracking', liveGuarded || caps.target_tracking === false || qs('startTracking').disabled);
   setDisabled('runRsky', liveGuarded || caps.rsky === false);
   setDisabled('runSkydip', liveGuarded || caps.skydip === false);
@@ -2321,6 +2460,12 @@ async function api(action, params={}, pendingKind=null) {
     const pendingDetails = (typeof pendingKind === 'object') ? pendingKind : {kind: pendingKind};
     beginPendingOperation(pendingDetails.kind, action, pendingDetails);
   }
+  if (action === 'set_antenna_remote') {
+    state.lastAntennaRemoteResult = {status: 'pending', remote: params.remote};
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
+  }
   let data;
   try {
     const resp = await fetch('/api/action', {
@@ -2333,6 +2478,25 @@ async function api(action, params={}, pendingKind=null) {
     data = {ok: false, action, reason: String(err && err.message ? err.message : err)};
   }
   state.lastActionResponse = data;
+  if (action === 'set_antenna_remote') {
+    const resultData = data.data && typeof data.data === 'object' ? data.data : {};
+    if (resultData.dry_run === true) {
+      state.lastAntennaRemoteResult = {
+        status: 'simulated',
+        remote: params.remote,
+        reason: data.reason || 'no DO output was written'
+      };
+    } else {
+      state.lastAntennaRemoteResult = {
+        status: data.ok === true ? 'success' : 'error',
+        remote: params.remote,
+        reason: data.reason || resultData.service_message || (data.ok === true ? '' : 'unknown error')
+      };
+    }
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
+  }
   if (!data.ok || data.dry_run) {
     clearPendingOperation();
   }
@@ -2563,6 +2727,7 @@ function closeObsChooser() {
 
 function renderStatus(data) {
   state.lastStatus = data || {};
+  restoreAntennaRemoteResult(state.lastStatus);
   const operation = deriveOperationState(state.lastStatus);
   // Store the freshly derived state before validation functions run, so a
   // just-finished external STOP/ABORT does not leave controls disabled by the
@@ -2639,6 +2804,7 @@ function renderStatus(data) {
   qs('chopperPos').textContent = data.chopper.position;
   qs('chopperAge').textContent = data.chopper.age || 'live demo';
   updateChopperButtons(data.chopper || {});
+  updateAntennaRemoteStatus((data.live_telemetry || {}).antenna_remote_status || {});
   updateObservationOutputBox(data);
   qs('stopTracking').disabled = data.manual_state !== 'tracking';
   if (['rsky', 'skydip', 'calibration'].includes(operation.kind)) {
@@ -3052,6 +3218,8 @@ qs('chopperStatus').addEventListener('click', () => api('chopper_status'));
 qs('chopperAlarmReset').addEventListener('click', () => api('chopper_alarm_reset'));
 qs('chopperHome').addEventListener('click', () => api('chopper_home'));
 qs('chopperRecover').addEventListener('click', () => api('chopper_recover'));
+qs('antennaLocal').addEventListener('click', () => api('set_antenna_remote', {remote: false}));
+qs('antennaRemote').addEventListener('click', () => api('set_antenna_remote', {remote: true}));
 qs('runRsky').addEventListener('click', () => api('run_rsky', {n: qs('rskyN').value, integ: qs('rskyInteg').value, ch: qs('rskyCh').value}, 'rsky'));
 qs('runSkydip').addEventListener('click', () => runSkydipFromUi());
 qs('addObsLogComment').addEventListener('click', async () => {
@@ -3121,6 +3289,23 @@ qs('runtimeProcesses').addEventListener('click', async (ev) => {
   if (confirm(`Force-kill local launcher pid=${pid}?\n\nUse only when this local launcher is stuck and hardware is already confirmed safe.\n\nThis does NOT send telescope STOP, recorder STOP, or XFFTS STOP.`)) await api('terminate_process', {pid});
 });
 qs('openProgress').addEventListener('click', launchOrOpenProgress);
+function updateConsoleHeaderDensity() {
+  const header = qs('consoleHeader');
+  if (!header) return;
+  const compact = header.classList.contains('compact');
+  const shouldCompact = compact ? window.scrollY >= 60 : window.scrollY > 450;
+  if (shouldCompact === compact) return;
+  const oldHeight = header.getBoundingClientRect().height;
+  header.classList.toggle('compact', shouldCompact);
+  const newHeight = header.getBoundingClientRect().height;
+  if (shouldCompact && newHeight < oldHeight) {
+    // Keep the visible page content in place as the sticky header shrinks.
+    window.scrollBy(0, oldHeight - newHeight);
+  }
+}
+window.addEventListener('scroll', updateConsoleHeaderDensity, {passive: true});
+window.addEventListener('resize', updateConsoleHeaderDensity);
+updateConsoleHeaderDensity();
 function getStatusRefreshMs() {
   const cfg = window.NECST_CONSOLE_CONFIG || {};
   const raw = Number(cfg.statusRefreshMs ?? cfg.status_refresh_ms ?? 1000);

@@ -9,6 +9,7 @@ is started.
 from __future__ import annotations
 
 import math
+import json
 import sys
 import threading
 import time
@@ -97,6 +98,7 @@ class LiveTelemetryCache:
         self.section_status: Dict[str, Any] = {}
         self.queue_status: Dict[str, Any] = {}
         self.chopper_status: Dict[str, Any] = {}
+        self.antenna_remote_status: Dict[str, Any] = {}
         self.spectrometer_status: Dict[str, Any] = {}
         self.weather: Dict[str, Dict[str, Any]] = {}
 
@@ -434,6 +436,26 @@ class LiveTelemetryCache:
                     }
                     self._record_sample_locked("chopper_status")
 
+            def antenna_remote_status_cb(msg: Any) -> None:
+                try:
+                    decoded = json.loads(str(getattr(msg, "data", "")))
+                    payload = dict(decoded) if isinstance(decoded, dict) else {}
+                except Exception:
+                    payload = {}
+                remote = payload.get("remote")
+                if not isinstance(remote, bool):
+                    remote = None
+                with self._lock:
+                    self.antenna_remote_status = {
+                        "remote": remote,
+                        "state": str(payload.get("state") or "unknown"),
+                        "physical_state_confirmed": bool(
+                            payload.get("physical_state_confirmed", False)
+                        ),
+                        "time_unix": _finite_float(payload.get("time_unix")),
+                    }
+                    self._record_sample_locked("antenna_remote_status")
+
             def weather_cb(key: str):
                 def _callback(msg: Any) -> None:
                     payload = {
@@ -470,6 +492,10 @@ class LiveTelemetryCache:
                 (getattr(topic, "antenna_command_queue_status", None), queue_status_cb),
                 (getattr(topic, "spectrometer_status", None), spectrometer_status_cb),
                 (getattr(topic, "chopper_status", None), chopper_status_cb),
+                (
+                    getattr(topic, "antenna_remote_status", None),
+                    antenna_remote_status_cb,
+                ),
             ):
                 try:
                     if topic_obj is not None:
@@ -599,6 +625,8 @@ class LiveTelemetryCache:
                 payload["queue_status"] = dict(self.queue_status)
             if self.chopper_status:
                 payload["chopper_status"] = dict(self.chopper_status)
+            if self.antenna_remote_status:
+                payload["antenna_remote_status"] = dict(self.antenna_remote_status)
             if self.spectrometer_status:
                 payload["spectrometer_status"] = dict(self.spectrometer_status)
             if self.weather:

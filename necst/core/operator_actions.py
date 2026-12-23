@@ -880,6 +880,46 @@ def chopper_maintenance(
             _shutdown_if_needed(should_shutdown)
 
 
+def set_antenna_remote(
+    remote: Any,
+    *,
+    commander: Optional[Commander] = None,
+) -> OperatorActionResult:
+    """Request LOCAL/REMOTE output switching on the 1.85 m CPZ-7415V."""
+    requested = _bool_value(remote, name="remote")
+    owns_commander = commander is None
+    should_shutdown = _ensure_rclpy() if owns_commander else False
+    com = Commander() if owns_commander else commander
+    assert com is not None
+    try:
+        _acquire_privilege(com)
+        response = com.set_antenna_remote(requested)
+        success = bool(getattr(response, "success", False))
+        message = str(getattr(response, "message", "") or "").strip()
+        return OperatorActionResult(
+            action="set_antenna_remote",
+            success=success,
+            message=message
+            or (
+                "Remote ON output requested"
+                if requested
+                else "Remote OFF output requested"
+            ),
+            data={
+                "remote": requested,
+                "service_success": success,
+                "service_message": message,
+                "physical_state_confirmed": False,
+                "used_held_authority": not owns_commander,
+            },
+        )
+    finally:
+        if owns_commander:
+            _safe_quit_privilege(com)
+            com.destroy_node()
+            _shutdown_if_needed(should_shutdown)
+
+
 def start_target_tracking(
     kind: Any,
     *,

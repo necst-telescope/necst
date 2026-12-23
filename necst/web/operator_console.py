@@ -24,6 +24,7 @@ import time
 import uuid
 import webbrowser
 import urllib.parse
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -60,6 +61,7 @@ LIVE_WRITE_ACTIONS = {
     "chopper_alarm_reset",
     "chopper_home",
     "chopper_recover",
+    "set_antenna_remote",
 }
 
 SAFETY_ACTIONS = {
@@ -237,6 +239,9 @@ class OperatorConsoleState:
     # This is intentionally a compact pointer to stdout/stderr logs, not the
     # full log body, so /api/status stays lightweight.
     last_launcher_failure: JsonDict = field(default_factory=dict)
+    # Serialize LOCAL/REMOTE changes against authority acquire/release while
+    # allowing status reads and safety actions to proceed during ROS waits.
+    antenna_remote_action_lock: threading.RLock = field(default_factory=threading.RLock)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     def add_log(
@@ -2374,6 +2379,58 @@ def _request_launcher_stop(
     return True, f"requested {signal_name} for local launcher(s) only: {labels}", data
 
 
+def _dispatch_antenna_remote_action(
+    state: OperatorConsoleState,
+    params: Mapping[str, Any],
+    session_id: str,
+) -> Tuple[bool, str, JsonDict]:
+    """Validate a Remote switch request under the state lock, then call ROS
+    without holding that lock so status refreshes and safety actions stay live.
+    """
+    with state.lock:
+        _refresh_processes_and_log(state)
+        _sync_authority_state(state)
+        allowed, reason = _authority_allows(state, session_id)
+        if not allowed:
+            return (
+                False,
+                reason,
+                {
+                    "action": "set_antenna_remote",
+                    "remote": params.get("remote"),
+                },
+            )
+
+        validate_site_capability(
+            state, "antenna_remote_switch", action_label="antenna Remote switch"
+        )
+        remote = params.get("remote")
+        if not isinstance(remote, bool):
+            return (
+                False,
+                "remote must be a boolean",
+                {"action": "set_antenna_remote", "remote": remote},
+            )
+        if state.action_mode == "dry-run":
+            return (
+                True,
+                f"dry-run: Remote {'ON' if remote else 'OFF'} output request was simulated",
+                {
+                    "action": "set_antenna_remote",
+                    "remote": remote,
+                    "dry_run": True,
+                    "physical_state_confirmed": False,
+                },
+            )
+        commander = _held_commander_for_session(state, session_id)
+
+    result = _load_operator_actions().set_antenna_remote(
+        remote,
+        commander=commander,
+    )
+    return _result_to_response(result)
+
+
 def dispatch_action(
     state: OperatorConsoleState,
     action: str,
@@ -2388,6 +2445,9 @@ def dispatch_action(
 
     action = str(action or "").strip()
     params = params if isinstance(params, Mapping) else {}
+    if action == "set_antenna_remote":
+        return _dispatch_antenna_remote_action(state, params, session_id)
+
     _refresh_processes_and_log(state)
     _sync_authority_state(state)
 
@@ -2726,6 +2786,7 @@ def dispatch_action(
         "chopper_alarm_reset",
         "chopper_home",
         "chopper_recover",
+        "set_antenna_remote",
     }:
         allowed, reason = _authority_allows(state, session_id)
         if not allowed:
@@ -4063,35 +4124,82 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
             payload.get("params") if isinstance(payload.get("params"), dict) else {}
         )
         session_id = str(payload.get("session_id") or uuid.uuid4())
-        with self.server.state.lock:
-            try:
-                manager = self.server.state.observation_log
-                obslog_user = payload.get("obslog_user")
-                if manager is not None and obslog_user not in (None, ""):
-                    manager.update_observer(obslog_user)
-                ok, reason, data = dispatch_action(
-                    self.server.state,
-                    action,
-                    params,
-                    session_id,
-                )
-            except Exception as exc:
-                ok, reason, data = (
-                    False,
-                    str(exc),
-                    {"exception_type": type(exc).__name__},
-                )
-            self.server.state.add_log(
-                ok, reason, action=action, session_id=session_id, data=data
-            )
-            if isinstance(data, Mapping):
-                _write_observation_log_for_action(
-                    self.server.state,
-                    action=action,
-                    params=params,
-                    ok=ok,
-                    data=data,
-                )
+        state = self.server.state
+        serialized_action = action in {
+            "set_antenna_remote",
+            "acquire_authority",
+            "release_authority",
+        }
+        action_guard = (
+            state.antenna_remote_action_lock if serialized_action else nullcontext()
+        )
+        with action_guard:
+            if action == "set_antenna_remote":
+                try:
+                    with state.lock:
+                        manager = state.observation_log
+                        obslog_user = payload.get("obslog_user")
+                        if manager is not None and obslog_user not in (None, ""):
+                            manager.update_observer(obslog_user)
+                    # This dispatch validates under state.lock and performs the
+                    # potentially blocking ROS service wait after releasing it.
+                    ok, reason, data = dispatch_action(
+                        state,
+                        action,
+                        params,
+                        session_id,
+                    )
+                except Exception as exc:
+                    ok, reason, data = (
+                        False,
+                        str(exc),
+                        {
+                            "exception_type": type(exc).__name__,
+                            "remote": params.get("remote"),
+                        },
+                    )
+                with state.lock:
+                    state.add_log(
+                        ok, reason, action=action, session_id=session_id, data=data
+                    )
+                    if isinstance(data, Mapping):
+                        _write_observation_log_for_action(
+                            state,
+                            action=action,
+                            params=params,
+                            ok=ok,
+                            data=data,
+                        )
+            else:
+                with state.lock:
+                    try:
+                        manager = state.observation_log
+                        obslog_user = payload.get("obslog_user")
+                        if manager is not None and obslog_user not in (None, ""):
+                            manager.update_observer(obslog_user)
+                        ok, reason, data = dispatch_action(
+                            state,
+                            action,
+                            params,
+                            session_id,
+                        )
+                    except Exception as exc:
+                        ok, reason, data = (
+                            False,
+                            str(exc),
+                            {"exception_type": type(exc).__name__},
+                        )
+                    state.add_log(
+                        ok, reason, action=action, session_id=session_id, data=data
+                    )
+                    if isinstance(data, Mapping):
+                        _write_observation_log_for_action(
+                            state,
+                            action=action,
+                            params=params,
+                            ok=ok,
+                            data=data,
+                        )
         response: JsonDict = {"ok": ok, "reason": reason, "data": data}
         if isinstance(data, Mapping):
             if data.get("progress_url") is not None:
