@@ -327,7 +327,8 @@ def plot(record: Path, results: Dict[str, List[Curve]], path: Path) -> None:
             label = f"{curve.label}: $\\tau_A$ {curve.tau_a_text}"
             ax.loglog(curve.tau, curve.avar, "o-", ms=4, lw=1, c=f"C{i}", label=label)
         ax.set(xlabel="Integration time [s]", ylabel="Allan variance", title=name)
-        ax.grid(True, which="major", alpha=0.4)
+        ax.grid(True, which="major", lw=0.7, alpha=0.6)
+        ax.grid(True, which="minor", lw=0.5, alpha=0.35)
         ax.legend(fontsize=8)
     fig.suptitle(record.name)
     fig.tight_layout()
