@@ -46,6 +46,49 @@ except ModuleNotFoundError:
     _status_model_spec.loader.exec_module(status_model)
 
 try:
+    from necst.web import static_files
+except ModuleNotFoundError:
+    # Same source-tree fallback as status_model above: ``static_files`` is
+    # stdlib-only, so load it by path when ``necst`` itself is not importable.
+    import importlib.util
+
+    _static_files_path = (
+        Path(__file__).resolve().parents[1] / "necst" / "web" / "static_files.py"
+    )
+    _static_files_spec = importlib.util.spec_from_file_location(
+        "necst_progress_static_files", _static_files_path
+    )
+    if _static_files_spec is None or _static_files_spec.loader is None:
+        raise
+    static_files = importlib.util.module_from_spec(_static_files_spec)
+    _static_files_spec.loader.exec_module(static_files)
+
+_SITE_SUMMARY: Optional[Dict[str, Any]] = None
+
+
+def progress_site_summary() -> Dict[str, Any]:
+    """Site / telescope names for the page header (resolved once, best effort)."""
+
+    global _SITE_SUMMARY
+    if _SITE_SUMMARY is not None:
+        return _SITE_SUMMARY
+    summary: Dict[str, Any] = {
+        "telescope": os.environ.get("TELESCOPE") or None,
+        "observatory": None,
+    }
+    try:
+        from necst.web import site_config as _site_config
+
+        observatory = _site_config.resolve_site_config().observatory
+        if observatory:
+            summary["observatory"] = observatory
+    except Exception:
+        pass
+    _SITE_SUMMARY = summary
+    return summary
+
+
+try:
     import tomllib  # Python 3.11+
 except ModuleNotFoundError:  # pragma: no cover - old Python fallback
     tomllib = None  # type: ignore[assignment]
@@ -3603,6 +3646,7 @@ def build_state(
                 full_plan=plan if isinstance(plan, dict) else None,
             ),
             "time_sync": time_sync_snapshot,
+            "site": progress_site_summary(),
             "operator_status": status_model.build_operator_status(
                 snapshot if isinstance(snapshot, dict) else None,
                 plan=plan if isinstance(plan, dict) else None,
@@ -3616,219 +3660,315 @@ def build_state(
 
 
 _HTML_TEMPLATE = """<!doctype html>
-<html lang=\"en\">
+<html lang="en" class="wa-dark">
 <head>
-<meta charset=\"utf-8\">
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NECST Observation Progress</title>
+<link rel="stylesheet" href="/static/vendor/webawesome-3.16.0/styles/webawesome.css">
+<link rel="stylesheet" href="/static/necst-theme.css">
+<script type="module" src="/static/vendor/webawesome-3.16.0/webawesome.loader.js" data-webawesome="/static/vendor/webawesome-3.16.0"></script>
 <style>
 :root {
-  color-scheme: light dark;
-  --ok:#1a7f37; --warn:#b54708; --err:#c1121f;
-  --bg:#ffffff; --fg:#1f2328; --panel:#ffffff; --muted:#606975; --border:#8c959f55; --plot-text:#1f2328;
-  --grid-row-h: 12.8px; --grid-gap: .38rem;
+  color-scheme: dark;
+  --ok: var(--necst-success-text); --warn: var(--necst-warning-text); --err: var(--necst-danger-text);
+  --bg: var(--necst-page); --fg: var(--necst-text); --panel: var(--necst-surface); --muted: var(--necst-text-quiet);
+  --border: var(--necst-border); --plot-text: var(--necst-text);
+  --c-done: #5fd48a; --c-cur: #f5b83d; --c-pend: #6b7380; --c-enc: #6db3ff;
+  --grid-row-h: 4px; --grid-gap: 16px;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#1b1b20; --fg:#eceff4; --panel:#202028; --muted:#aeb6c2; --border:#c8d0dc44; --plot-text:#eceff4; }
-}
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: .42rem; line-height: 1.15; font-size:12.2px; background:var(--bg); color:var(--fg); -webkit-text-size-adjust:100%; text-size-adjust:100%; }
-header { display:flex; gap:1rem; align-items:baseline; justify-content:space-between; flex-wrap:wrap; }
-h1 { font-size:.98rem; margin:0 0 .18rem; }
-.grid {
-  display:grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-flow: row dense;
-  grid-auto-rows: var(--grid-row-h);
-  gap: var(--grid-gap);
-  align-items:stretch;
-}
-.card { border:1px solid var(--border); border-radius:8px; padding:.42rem .46rem; box-shadow:0 1px 4px #0001; background:var(--panel); min-height:0; height:100%; box-sizing:border-box; position:relative; overflow:auto; overscroll-behavior:contain; font-size:var(--card-font-size, 12.2px); }
-.card-content { --card-visual-scale:1; transform-origin:top left; }
-.card h2 { font-size:1.10em; margin:.01rem 0 .22rem; letter-spacing:.01em; padding-right:3.9rem; }
-.kv { display:grid; grid-template-columns: 5.9rem minmax(0,1fr); gap:.06rem .28rem; align-items:baseline; }
-.obsview .kv { grid-template-columns: 5.8rem minmax(0,1fr); }
-.planinfoview .kv, .activityview .kv { grid-template-columns: 4.7rem minmax(0,1fr); }
-.envview .kv { grid-template-columns: 4.9rem minmax(0,1fr); }
-.geometryview .kv { grid-template-columns: 5.0rem minmax(0,1fr); }
-.queueview .kv { grid-template-columns: 5.9rem minmax(0,1fr); }
-.spectrometerview .kv { grid-template-columns: 4.6rem minmax(0,1fr); }
-.traceview .kv { grid-template-columns: 4.6rem minmax(0,1fr); }
-.bigpos { grid-template-columns: 6.5rem minmax(0,1fr); font-size:1.05em; }
-.bigpos .v.important-pos { font-size:1.35em; font-weight:700; }
-.v.ok-pos { color:var(--ok); font-weight:700; }
-.v.important-pos { font-weight:700; }
-.v.warning-pos { color:var(--warn); font-weight:800; }
-.v.critical-pos { color:var(--err); font-weight:800; }
-.v.muted-pos { color:var(--muted); }
-.k { color:var(--muted); }
-.v { min-width:0; overflow-wrap:break-word; word-break:normal; }
-.traceview .v, .eventview .v { overflow-wrap:anywhere; }
-#trace .k, #trace .v { font-size:1.00em; line-height:1.05; }
-#paths .v { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.filesview .kv { grid-template-columns:4.2rem minmax(0,1fr); }
-#paths .k, #paths .v { font-size:.84em; line-height:1.05; }
-.status { font-weight:700; padding:.08rem .38rem; border-radius:999px; border:1px solid var(--border); }
-.status.running, .status.finished { color:var(--ok); } .status.error, .status.aborted { color:var(--err); } .status.cleanup { color:var(--warn); }
-.bar { width:100%; height:.86rem; border:1px solid var(--border); border-radius:999px; overflow:hidden; background:#9992; margin-top:.35rem; }
-.fill { height:100%; width:0%; background:currentColor; color:var(--ok); transition:width .2s; }
-pre { white-space:pre-wrap; overflow:auto; max-height:7.2rem; margin:.12rem 0 0; font-size:.91em; }
-table { border-collapse:collapse; width:100%; font-size:.91em; table-layout:fixed; }
-th, td { border-bottom:1px solid var(--border); text-align:left; padding:.10rem .13rem; vertical-align:top; overflow:hidden; text-overflow:ellipsis; }
-#events { overflow:auto; max-height:7.2rem; }
-#events table { table-layout:auto; }
-#events th:nth-child(1), #events td:nth-child(1) { width:4.2rem; white-space:nowrap; }
-#events th:nth-child(2), #events td:nth-child(2) { width:7.6rem; }
-#events th:nth-child(3), #events td:nth-child(3) { width:auto; }
-.plotbox { min-height: 210px; min-width:0; display:flex; align-items:center; justify-content:center; overflow:hidden; box-sizing:border-box; }
-.plotbox svg { display:block; width:var(--plan-plot-render-w, 100%); height:var(--plan-plot-render-h, 100%); max-width:none; max-height:none; color:var(--plot-text); flex:0 0 auto; }
+body { margin: 0; padding: 0; line-height: 1.35; font-size: var(--necst-fs-body); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+a { color: var(--necst-brand-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+wa-badge { font-size: var(--necst-fs-label); font-weight: 600; }
+wa-badge[variant="success"] { background-color: var(--necst-success-quiet); color: var(--necst-success-text); border-color: transparent; }
+wa-badge[variant="brand"] { background-color: var(--necst-brand-quiet); color: var(--necst-brand-text); border-color: transparent; }
+wa-badge[variant="warning"] { background-color: var(--necst-warning-quiet); color: var(--necst-warning-text); border-color: transparent; }
+wa-badge[variant="danger"] { background-color: var(--necst-danger-quiet); color: var(--necst-danger-text); border-color: transparent; }
+wa-badge[variant="neutral"] { background-color: var(--necst-surface-2); color: var(--necst-text-quiet); border-color: transparent; }
+wa-badge[hidden] { display: none; }
+wa-button { font-size: var(--necst-fs-body); }
+wa-button::part(base) { font-size: var(--necst-fs-body); }
+
+/* app bar (shared .necst-appbar styles live in necst-theme.css) */
+.clocks { gap: 12px; }
+.clock { display: inline-flex; align-items: baseline; gap: 6px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); font-weight: 600; letter-spacing: .04em; }
+.clock b { color: var(--necst-text); font-size: 17px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.timesrc { font-size: var(--necst-fs-label); color: var(--necst-text-quiet); font-weight: 600; letter-spacing: .02em; }
+.timesrc.ok { color: var(--necst-text-quiet); }
+.timesrc.critical { color: var(--necst-danger-text); }
+.timesrc.warning { color: var(--necst-warning-text); }
+
+main { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+
+/* alerts */
+wa-callout#alerts { padding: 10px 16px; font-size: var(--necst-fs-body); border-radius: 10px; }
+wa-callout#alerts[variant="success"] { background-color: var(--necst-success-quiet); border-color: #1d5a3a; }
+wa-callout#alerts[variant="danger"] { background-color: var(--necst-danger-quiet); border-color: var(--necst-danger-border); }
+wa-callout#alerts[variant="warning"] { background-color: var(--necst-warning-quiet); border-color: var(--necst-warning-border); }
+.alert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.alert-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; background: var(--necst-success-text); }
+wa-callout[variant="danger"] .alert-dot { background: var(--necst-danger-text); }
+wa-callout[variant="warning"] .alert-dot { background: var(--necst-warning-text); }
+.alert-title { font-size: var(--necst-fs-value); font-weight: 700; }
+wa-callout[variant="success"] .alert-title { color: var(--necst-success-text); }
+wa-callout[variant="danger"] .alert-title { color: var(--necst-danger-text); }
+wa-callout[variant="warning"] .alert-title { color: var(--necst-warning-text); }
+.alert-list { display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--necst-text); }
+.alert-list span + span::before { content: "·"; margin: 0 .6em; color: var(--necst-text-quiet); }
+.alert-list .lv-warning { color: var(--necst-warning-text); }
+#message:empty { display: none; }
+#message { font-size: var(--necst-fs-body); color: var(--necst-text-quiet); }
+
+/* cards */
+wa-card.card, wa-card.hero { --spacing: 16px; --wa-panel-border-radius: 12px; border-radius: 12px; border-color: var(--necst-card-border, var(--necst-border)); background-color: var(--necst-surface); box-shadow: none; box-sizing: border-box; position: relative; min-width: 0; }
+wa-card.card { height: 100%; min-height: 0; overflow: hidden; font-size: var(--necst-fs-body); }
+wa-card.card::part(header) { padding: 12px 16px; border-block-end-color: var(--necst-card-border, var(--necst-border)); }
+wa-card.card::part(body) { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
+wa-card.hero::part(body) { padding: 18px 20px; }
+wa-card .card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+wa-card .card-head h2 { margin: 0; font-size: var(--necst-fs-title); font-weight: 650; white-space: nowrap; }
+wa-card .card-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+wa-card .card-actions { display: inline-flex; align-items: center; gap: 6px; }
+.card-content { --card-visual-scale: 1; transform-origin: top left; }
+.card-content > * + * { margin-top: 10px; }
+
+/* key / value rows */
+.kv { display: grid; grid-template-columns: minmax(5.2rem, 9rem) minmax(0, 1fr); gap: 5px 14px; align-items: baseline; line-height: 1.3; }
+.k { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.v { min-width: 0; overflow-wrap: break-word; word-break: normal; font-size: var(--necst-fs-value); }
+.traceview .v, .eventview .v { overflow-wrap: anywhere; }
+#paths .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filesview .kv { grid-template-columns: 5.4rem minmax(0, 1fr); }
+.v.important-pos { font-weight: 600; }
+.v.ok-pos { color: var(--necst-text); }
+.v.warning-pos { color: var(--necst-warning-text); font-weight: 600; }
+.v.critical-pos { color: var(--necst-danger-text); font-weight: 600; }
+.v.muted-pos { color: var(--necst-text-quiet); }
+.status { font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--necst-surface-2); font-size: var(--necst-fs-label); }
+.status.running { color: var(--necst-success-text); background: var(--necst-success-quiet); }
+.status.finished { color: var(--necst-brand-text); background: var(--necst-brand-quiet); }
+.status.error, .status.aborted { color: var(--necst-danger-text); background: var(--necst-danger-quiet); }
+.status.cleanup { color: var(--necst-warning-text); background: var(--necst-warning-quiet); }
+.unwrap-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.nowrap { white-space: nowrap; }
+.small { font-size: var(--necst-fs-label); color: var(--necst-text-quiet); }
+.err { color: var(--necst-danger-text); font-weight: 700; }
+.important { font-weight: 700; color: var(--necst-warning-text); }
+.notice { margin: 0; padding: 8px 14px; border: 1px solid var(--necst-border); border-radius: 10px; background: var(--necst-surface); color: var(--necst-text); }
+
+/* hero */
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 2fr); gap: 20px 28px; align-items: start; }
+.hero-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.hero-title h1 { margin: 0; font-size: var(--necst-fs-big); line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+.hero-kv { grid-template-columns: 5.4rem minmax(0, 1fr); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--necst-surface-2); border: 1px solid transparent; border-radius: 10px; padding: 10px 16px 12px; min-width: 0; }
+.tile.warning { border-color: var(--necst-warning-border); }
+.tile.danger { border-color: var(--necst-danger-border); }
+.tile .t-label { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.tile .t-value { font-size: var(--necst-fs-big); font-weight: 700; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tile .t-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); overflow-wrap: anywhere; }
+.tile .t-sub.warning { color: var(--necst-warning-text); }
+.tile .t-sub.danger { color: var(--necst-danger-text); }
+.t-value.brand { color: var(--necst-brand-text); }
+.t-value.ok { color: var(--necst-success-text); }
+.t-value.warning { color: var(--necst-warning-text); }
+.t-value.danger { color: var(--necst-danger-text); }
+.hero-progress { margin-top: 14px; }
+.hero-progress .row { display: flex; justify-content: space-between; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); margin-bottom: 6px; }
+.hero-progress .row b { color: var(--necst-text); }
+wa-progress-bar { --track-height: 10px; --track-color: var(--necst-surface-2); --indicator-color: var(--necst-brand); }
+.hero-details { margin-top: 12px; }
+.hero-details summary { cursor: pointer; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.hero-details .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; margin-top: 10px; }
+.hero-details h3 { margin: 0 0 6px; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); font-weight: 600; }
+
+/* grid of draggable cards */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; grid-auto-rows: var(--grid-row-h); gap: var(--grid-gap); align-items: stretch; }
+.azel { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+.azel .a-label { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.azel .a-big { font-size: var(--necst-fs-big); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.azel .a-cmd { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); font-variant-numeric: tabular-nums; }
+
+/* plan view */
+.planview .card-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 10px; }
+.planview .card-content > * + * { margin-top: 0; }
+.legend { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: center; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); flex: 0 0 auto; }
+.legend .sw { display: inline-block; width: 16px; height: 0; border-top: 3px solid currentColor; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.plotbox { flex: 1 1 auto; min-height: 220px; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box; background: var(--necst-field); border: 1px solid var(--necst-border); border-radius: 8px; --bg: var(--necst-field); color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.plotbox svg { display: block; width: var(--plan-plot-render-w, 100%); height: var(--plan-plot-render-h, 100%); max-width: none; max-height: none; color: var(--plot-text); flex: 0 0 auto; }
 .plotbox svg text { fill: currentColor; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
-.legend { display:flex; gap:.45rem; flex-wrap:wrap; margin:.08rem 0 .14rem; font-size:.92em; color:var(--muted); align-items:center; }
-.legend-note { flex-basis:auto; font-size:.89em; }
-.plot-scale-tools { margin-left:auto; display:inline-flex; align-items:center; gap:.16rem; flex:0 0 auto; flex-wrap:nowrap; white-space:nowrap; }
-.plot-scale-btn, .plot-scale-reset { font:inherit; font-size:.70rem; line-height:1.05; padding:.10rem .28rem; border:1px solid var(--border); border-radius:999px; background:var(--panel); color:var(--fg); cursor:pointer; }
-.plot-scale-btn:hover, .plot-scale-reset:hover { background:#9992; }
-#plotScaleReadout { min-width:2.35rem; text-align:right; color:var(--muted); font-size:.84em; }
-.dot { display:inline-block; width:.62rem; height:.62rem; border-radius:999px; vertical-align:-.06rem; margin-right:.18rem; }
-.small { font-size:.70rem; color:var(--muted); }
-.card .small { font-size:.92em; }
-.queueview, .spectrometerview, .traceview, .envview, .terminalview, .filesview, .eventview { min-height: 0; }
-.planview { min-height:0; overflow:hidden; }
-.planview .card-content { display:flex; flex-direction:column; height:100%; min-height:0; }
-.planview h2 { flex:0 0 auto; }
-.planview .legend { flex:0 0 auto; }
-.planview .plotbox { flex:1 1 auto; min-height:0; height:auto; width:100%; }
-.planview svg { max-height:none; }
+.axis-label { font-size: var(--card-plot-font-size, 13px); fill: currentColor; }
+.plot-note { font-size: var(--card-plot-font-size, 12px); fill: currentColor; }
+.planinfo { flex: 0 0 auto; grid-template-columns: 4.2rem minmax(0, 1fr); }
+#plotScaleReadout { min-width: 2.6rem; text-align: right; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+
+/* tables / terminal */
+table { border-collapse: collapse; width: 100%; font-size: var(--necst-fs-body); table-layout: fixed; }
+th, td { text-align: left; padding: 6px 10px; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
+th { color: var(--necst-text-quiet); font-weight: 600; font-size: var(--necst-fs-label); }
+tbody tr:nth-child(odd) { background: var(--necst-surface-2); }
+tbody tr td:first-child, thead th:first-child { border-radius: 0; }
+#events { overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; }
+#events table { table-layout: auto; }
+#events th:nth-child(1), #events td:nth-child(1) { width: 6rem; white-space: nowrap; }
+#events th:nth-child(2), #events td:nth-child(2) { width: 9rem; }
+#events td.ev-danger { color: var(--necst-danger-text); }
+#events td.ev-warning { color: var(--necst-warning-text); }
+pre { white-space: pre-wrap; overflow: auto; margin: 0; font-size: var(--necst-fs-body); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #terminal { max-height: none; }
-.axis-label { font-size:var(--card-plot-font-size, 11px); fill:currentColor; }
-.plot-note { font-size:var(--card-plot-font-size, 11px); fill:currentColor; }
-.important { font-weight:700; color:var(--warn); }
-.critical { color:var(--err); font-weight:800; }
-.warning { margin:.25rem 0 .5rem; padding:.5rem .65rem; border:2px solid var(--err); border-radius:9px; background:#c1121f22; color:var(--fg); font-size:.98rem; font-weight:750; }
-.notice { margin:.25rem 0 .5rem; padding:.42rem .55rem; border:1px solid var(--border); border-radius:9px; background:#9991; }
-@media (min-width: 1500px) {
-  .planview .plotbox { min-height: 200px; }
-  .planview svg { max-height:none; }
-}
+wa-drawer#terminalDrawer { --size: min(780px, 94vw); }
+
+.footer-note { padding: 0 24px 20px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+
+/* layout editor (unlock mode) */
+body.layout-unlocked .grid { background-image: linear-gradient(to right, #f5b83d22 1px, transparent 1px), linear-gradient(to bottom, #f5b83d18 1px, transparent 1px); background-size: calc((100% - 11*var(--grid-gap))/12 + var(--grid-gap)) calc(var(--grid-row-h) + var(--grid-gap)); }
+body.layout-unlocked wa-card.card { outline: 1px dashed #f5b83d88; cursor: grab; }
+body.layout-unlocked wa-card.card .card-head h2::after { content: "  drag / resize / font"; font-size: 12px; color: var(--necst-warning-text); font-weight: 500; }
+body.layout-unlocked wa-card.card.dragging { opacity: .55; cursor: grabbing; }
+body.layout-unlocked wa-card.card.drag-over { outline: 2px solid #f5b83d; }
+body.layout-unlocked .plotbox, body.layout-unlocked pre, body.layout-unlocked table { pointer-events: none; }
+.card-font-tools { display: none; position: absolute; right: 8px; bottom: 8px; align-items: center; gap: 4px; z-index: 4; font-size: 12px; line-height: 1; touch-action: manipulation; }
+body.layout-unlocked .card-font-tools, wa-card.card:hover .card-font-tools { display: flex; }
+.card-font-btn, .card-font-reset { font: inherit; line-height: 1; padding: 4px 7px; border: 1px solid var(--necst-border); border-radius: 999px; background: var(--necst-surface-2); color: var(--necst-text); cursor: pointer; }
+.card-font-btn:hover, .card-font-reset:hover { background: var(--necst-border); }
+.card-font-reset { min-width: 2.8rem; text-align: center; color: var(--necst-text-quiet); }
+body.layout-unlocked .card-font-tools { pointer-events: auto; }
+.resize-grip { display: none; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-right: 2px solid var(--necst-warning-text); border-bottom: 2px solid var(--necst-warning-text); opacity: .75; cursor: nwse-resize; border-radius: 2px; z-index: 5; }
+body.layout-unlocked .resize-grip { display: block; pointer-events: auto; }
+body.layout-unlocked .card-font-tools { right: 26px; }
+body.layout-unlocked wa-card.card.resizing { outline: 2px solid var(--necst-warning-text); cursor: nwse-resize; }
+
 @media (max-width: 1100px) {
   .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .planview .plotbox { min-height: 210px; }
-  .planview svg { max-height:none; }
 }
 @media (max-width: 1100px) {
-  body { padding: .45rem; }
+  main { padding: 12px; }
   /* Narrow browser windows must fall back to a normal vertical dashboard.
      Keep user-defined order via flexbox order, but ignore grid row/column spans.
      Without this, grid-auto-rows makes each auto-placed card collapse to one
      tiny row when the viewport becomes narrow. */
-  .grid { display:flex; flex-direction:column; gap:.45rem; grid-template-columns:none; grid-auto-rows:auto; }
-  .card[data-card-id] { grid-column:auto !important; grid-row:auto !important; min-height:auto !important; height:auto !important; overflow:visible; }
+  .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
+  wa-card.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+  wa-card.card::part(body) { overflow: visible; flex: 0 0 auto; }
+  .planview .card-content { flex: 0 0 auto; }
   .plotbox { min-height: 260px; }
-  .planview .card-content { height:auto; }
-  .planview .plotbox { height:min(72vw, 430px) !important; min-height:270px; }
-  .planview svg { max-height:none; }
-  .kv, .bigpos, .obsview .kv, .planinfoview .kv, .activityview .kv { grid-template-columns: 7.0rem minmax(0, 1fr); }
+  .planview .card-content { height: auto; }
+  .planview .plotbox { height: min(88vw, 520px) !important; min-height: 270px; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-details .two-col { grid-template-columns: minmax(0, 1fr); }
 }
-body.narrow-layout .grid { display:flex; flex-direction:column; gap:.45rem; grid-template-columns:none; grid-auto-rows:auto; }
-body.narrow-layout .card[data-card-id] { grid-column:auto !important; grid-row:auto !important; min-height:auto !important; height:auto !important; overflow:visible; }
-body.narrow-layout .plotbox { min-height:260px; }
-body.narrow-layout .planview .card-content { height:auto; }
-body.narrow-layout .planview .plotbox { height:min(72vw, 430px) !important; min-height:270px; }
-body.narrow-layout .kv, body.narrow-layout .bigpos, body.narrow-layout .obsview .kv, body.narrow-layout .planinfoview .kv, body.narrow-layout .activityview .kv { grid-template-columns:7.0rem minmax(0, 1fr); }
-
-.header-tools { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; justify-content:flex-end; }
-.layout-tools { display:inline-flex; align-items:center; gap:.22rem; }
-.layout-btn { font:inherit; font-size:.70rem; line-height:1.05; padding:.16rem .36rem; border:1px solid var(--border); border-radius:999px; background:var(--panel); color:var(--fg); cursor:pointer; }
-.layout-btn:hover { background:#9992; }
-body.layout-unlocked .grid { background-image: linear-gradient(to right, #ff7f0e22 1px, transparent 1px), linear-gradient(to bottom, #ff7f0e18 1px, transparent 1px); background-size: calc((100% - 11*var(--grid-gap))/12 + var(--grid-gap)) calc(var(--grid-row-h) + var(--grid-gap)); }
-body.layout-unlocked .card { outline:1px dashed #ff7f0e88; cursor:grab; }
-body.layout-unlocked .card h2::after { content:"  drag / resize / font"; font-size:.64rem; color:var(--warn); font-weight:500; }
-body.layout-unlocked .card.dragging { opacity:.55; cursor:grabbing; }
-body.layout-unlocked .card.drag-over { outline:2px solid #ff7f0e; }
-body.layout-unlocked .plotbox, body.layout-unlocked pre, body.layout-unlocked table { pointer-events:none; }
-.card-font-tools { display:none; position:absolute; right:.30rem; top:.25rem; align-items:center; gap:.10rem; z-index:4; font-size:10px; line-height:1; touch-action:manipulation; }
-body.layout-unlocked .card-font-tools, .card:hover .card-font-tools { display:flex; }
-.card-font-btn, .card-font-reset { font:inherit; line-height:1; padding:.10rem .18rem; border:1px solid var(--border); border-radius:999px; background:var(--panel); color:var(--fg); cursor:pointer; opacity:.92; }
-.card-font-btn:hover, .card-font-reset:hover { background:#9992; }
-.card-font-reset { min-width:2.3rem; text-align:center; color:var(--muted); }
-body.safari-browser .card-font-reset { min-width:3.9rem; }
-body.safari-browser .card.safari-density-dense { padding:.32rem .34rem; }
-body.safari-browser .card.safari-density-compact { padding:.37rem .40rem; }
-body.safari-browser .card.safari-density-large { padding:.46rem .50rem; }
-body.safari-browser .card.safari-density-xlarge { padding:.52rem .56rem; }
-body.safari-browser .card.safari-density-dense .card-content { line-height:1.04; }
-body.safari-browser .card.safari-density-compact .card-content { line-height:1.08; }
-body.safari-browser .card.safari-density-large .card-content { line-height:1.20; }
-body.safari-browser .card.safari-density-xlarge .card-content { line-height:1.24; }
-body.safari-browser .card.safari-density-dense h2 { margin:0 0 .10rem; }
-body.safari-browser .card.safari-density-compact h2 { margin:0 0 .16rem; }
-body.safari-browser .card.safari-density-large h2 { margin:.02rem 0 .28rem; }
-body.safari-browser .card.safari-density-xlarge h2 { margin:.03rem 0 .34rem; }
-body.safari-browser .card.safari-density-dense .kv { gap:.025rem .18rem; }
-body.safari-browser .card.safari-density-compact .kv { gap:.04rem .23rem; }
-body.safari-browser .card.safari-density-large .kv { gap:.08rem .32rem; }
-body.safari-browser .card.safari-density-xlarge .kv { gap:.10rem .38rem; }
-body.safari-browser .card.safari-density-dense th, body.safari-browser .card.safari-density-dense td { padding:.055rem .075rem; }
-body.safari-browser .card.safari-density-compact th, body.safari-browser .card.safari-density-compact td { padding:.075rem .10rem; }
-body.safari-browser .card.safari-density-large th, body.safari-browser .card.safari-density-large td { padding:.13rem .16rem; }
-body.safari-browser .card.safari-density-xlarge th, body.safari-browser .card.safari-density-xlarge td { padding:.16rem .19rem; }
-body.layout-unlocked .card-font-tools { pointer-events:auto; }
-.resize-grip { display:none; position:absolute; right:2px; bottom:2px; width:15px; height:15px; border-right:2px solid var(--warn); border-bottom:2px solid var(--warn); opacity:.75; cursor:nwse-resize; border-radius:2px; }
-body.layout-unlocked .resize-grip { display:block; pointer-events:auto; }
-body.layout-unlocked .card.resizing { outline:2px solid var(--warn); cursor:nwse-resize; }
-.err { color:var(--err); font-weight:700; }
-.unwrap-badges{display:flex;flex-wrap:wrap;gap:0.25rem;margin-top:0.15rem}.nowrap{white-space:nowrap}
+body.narrow-layout main { padding: 12px; }
+body.narrow-layout .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
+body.narrow-layout wa-card.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+body.narrow-layout wa-card.card::part(body) { overflow: visible; flex: 0 0 auto; }
+body.narrow-layout .planview .card-content { flex: 0 0 auto; }
+body.narrow-layout .plotbox { min-height: 260px; }
+body.narrow-layout .planview .card-content { height: auto; }
+body.narrow-layout .planview .plotbox { height: min(88vw, 520px) !important; min-height: 270px; }
+body.narrow-layout .hero-grid { grid-template-columns: minmax(0, 1fr); }
+body.narrow-layout .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr); }
 </style>
 </head>
 <body>
-<header><h1>NECST Observation Progress</h1><div class="header-tools small"><span>Auto refresh: __REFRESH_MS__ ms</span><span class="layout-tools"><button type="button" id="layoutRowMinus" class="layout-btn" title="Make grid rows shorter">Row -</button><button type="button" id="layoutRowPlus" class="layout-btn" title="Make grid rows taller">Row +</button><button type="button" id="layoutToggle" class="layout-btn" title="Unlock card layout editing">Layout: locked</button><button type="button" id="layoutReset" class="layout-btn" title="Restore the standard card order and grid sizes">Reset layout</button></span><a href="/api/state">JSON</a></div></header>
-<div id=\"message\" class=\"small\">Loading...</div>
-<div class=\"grid\">
-<section class="card obsview" data-card-id="observation"><h2>Observation</h2><div class=\"kv\" id=\"observation\"></div></section>
-<section class="card positionview" data-card-id="position"><h2>Live Position</h2><div class="kv bigpos" id="position"></div></section>
-<section class="card planinfoview" data-card-id="plan"><h2>Plan</h2><div class=\"kv\" id=\"plan\"></div><div class=\"bar\"><div id=\"bar\" class=\"fill\"></div></div></section>
-<section class="card activityview" data-card-id="activity"><h2>Activity</h2><div class=\"kv\" id=\"activity\"></div></section>
-<section class="card geometryview" data-card-id="geometry"><h2>Geometry</h2><div class="kv" id="geometry"></div></section>
-<section class="card planview" data-card-id="planview"><h2>Plan View</h2><div class="legend"><span><i class="dot" style="background:#2ca02c"></i>done</span><span><i class="dot" style="background:#ff7f0e"></i>current</span><span><i class="dot" style="background:#bdbdbd"></i>pending</span><span class="legend-note">OTF lines / ON visits</span><span class="plot-scale-tools" title="Change the Plan View plot size inside this card"><button type="button" id="plotScaleMinus" class="plot-scale-btn" title="Make Plan View smaller">−</button><button type="button" id="plotScaleReset" class="plot-scale-reset" title="Fit Plan View to card">Fit</button><button type="button" id="plotScalePlus" class="plot-scale-btn" title="Make Plan View larger">+</button><span id="plotScaleReadout">100%</span></span></div><div id="plotview" class="plotbox small">-</div></section>
-<section class="card traceview" data-card-id="trace"><h2>System Trace</h2><div class="kv" id="trace"></div></section>
-<section class="card queueview" data-card-id="queue"><h2>Command Queue</h2><div class="kv" id="queue"></div></section>
-<section class="card spectrometerview" data-card-id="spectrometer"><h2>Spectrometer</h2><div class="kv" id="spectrometer"></div></section>
-<section class="card envview" data-card-id="environment"><h2>Environment</h2><div class="kv" id="environment"></div></section>
-<section class="card terminalview" data-card-id="terminal"><h2>Terminal View</h2><pre id=\"terminal\"></pre></section>
-<section class="card filesview" data-card-id="files"><h2>Files</h2><div class=\"kv\" id=\"paths\"></div></section>
-<section class="card eventview" data-card-id="events"><h2>Recent Events</h2><div id="events"></div></section>
+<header class="appbar necst-appbar" id="progressHeader" data-accent="neutral">
+  <div class="necst-appbar-inner">
+    <a class="necst-brand" href="/" title="NECST Observation Progress">
+      <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Observation Progress</span><span class="necst-site" id="siteLabel">site: &ndash;</span></span>
+    </a>
+    <nav class="necst-seg" aria-label="Pages"><a id="navConsole" href="#">Console</a><a class="active" aria-current="page" href="/">Progress</a></nav>
+    <span class="necst-appbar-spacer"></span>
+    <div class="necst-pill compact clocks" title="Server time (UTC) and local sidereal time">
+      <span class="clock">UTC <b id="clockUtc">--:--:--</b></span>
+      <span class="clock">LST <b id="clockLst">--:--:--</b></span>
+      <span class="timesrc" id="timeSrc" title="Time source reported by the spectrometer (IRIG-B)">GPS &middot; IRIG-B</span>
+    </div>
+    <wa-badge id="freshBadge" variant="neutral" appearance="filled-outlined" pill>Connecting&hellip;</wa-badge>
+    <wa-badge variant="neutral" appearance="filled-outlined" pill title="This page only reads status; it cannot send commands">Read-only</wa-badge>
+    <span class="necst-vsep" aria-hidden="true"></span>
+    <wa-dropdown id="layoutMenu" placement="bottom-end">
+      <wa-button slot="trigger" id="layoutMenuButton" appearance="outlined" size="s" with-caret title="Card layout tools">Layout</wa-button>
+      <wa-dropdown-item id="layoutRowMinus" title="Make grid rows shorter">Row &minus;</wa-dropdown-item>
+      <wa-dropdown-item id="layoutRowPlus" title="Make grid rows taller">Row +</wa-dropdown-item>
+      <wa-dropdown-item id="layoutToggle" title="Unlock card layout editing">Layout: locked</wa-dropdown-item>
+      <wa-dropdown-item id="layoutReset" title="Restore the standard card order and grid sizes">Reset layout</wa-dropdown-item>
+    </wa-dropdown>
+    <wa-button href="/api/state" target="_blank" appearance="plain" size="s" title="Raw progress state (JSON)">JSON</wa-button>
+  </div>
+</header>
+<main>
+<wa-callout id="alerts" variant="success" appearance="filled-outlined"><div class="alert-row"><span class="alert-dot"></span><span class="alert-title" id="alertTitle">No alerts</span><span class="alert-list" id="alertList"></span></div></wa-callout>
+<div id="message"></div>
+
+<wa-card class="hero" id="hero" appearance="outlined">
+  <div class="hero-grid">
+    <div>
+      <div class="hero-title"><h1 id="heroTarget">-</h1><wa-badge id="heroType" variant="brand" appearance="filled-outlined" pill hidden></wa-badge><wa-badge id="heroState" variant="neutral" appearance="filled-outlined" pill hidden></wa-badge></div>
+      <div class="kv hero-kv" id="heroKv"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile" id="tileLines"><div class="t-label" id="tileLinesLabel">Scan lines</div><div class="t-value brand" id="tileLinesValue">-</div><div class="t-sub" id="tileLinesSub">-</div></div>
+      <div class="tile" id="tileElapsed"><div class="t-label">Elapsed</div><div class="t-value" id="tileElapsedValue">-</div><div class="t-sub" id="tileElapsedSub">since start</div></div>
+      <div class="tile" id="tileRemaining"><div class="t-label">Remaining</div><div class="t-value" id="tileRemainingValue">-</div><div class="t-sub" id="tileRemainingSub">-</div></div>
+      <div class="tile" id="tilePhase"><div class="t-label">Phase</div><div class="t-value ok" id="tilePhaseValue">-</div><div class="t-sub" id="tilePhaseSub">-</div></div>
+    </div>
+  </div>
+  <div class="hero-progress"><div class="row"><span id="heroProgressLabel">Progress</span><b id="heroPct">0 %</b></div><wa-progress-bar id="bar" value="0" label="Observation progress"></wa-progress-bar></div>
+  <details class="hero-details"><summary>All observation / plan fields</summary><div class="two-col"><div><h3>Observation</h3><div class="kv" id="observation"></div></div><div><h3>Plan</h3><div class="kv" id="plan"></div></div></div></details>
+</wa-card>
+
+<div class="grid">
+<wa-card class="card planview" data-card-id="planview"><div slot="header" class="card-head"><h2>Plan view</h2><span class="card-sub" id="planviewSub">equal scale</span></div><div slot="header-actions" class="card-actions plot-scale-tools" title="Change the Plan View plot size inside this card"><wa-button id="plotScaleMinus" size="s" appearance="outlined" title="Make Plan View smaller">&minus;</wa-button><wa-button id="plotScaleReset" size="s" appearance="outlined" title="Fit Plan View to card">Fit</wa-button><wa-button id="plotScalePlus" size="s" appearance="outlined" title="Make Plan View larger">+</wa-button><span id="plotScaleReadout">100%</span></div>
+<div class="legend"><span style="color:var(--c-done)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Done</span></span><span style="color:var(--c-cur)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Current</span></span><span style="color:var(--c-pend)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Pending</span></span><span style="color:var(--c-enc)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Encoder</span></span></div>
+<div id="plotview" class="plotbox">-</div>
+<div class="kv planinfo" id="planinfo"></div></wa-card>
+<wa-card class="card positionview" data-card-id="position"><div slot="header" class="card-head"><h2>Live position</h2><span class="card-sub" id="positionSub">AltAz</span></div><wa-badge slot="header-actions" id="positionBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="azel" id="positionBig"></div><div class="kv" id="position"></div></wa-card>
+<wa-card class="card spectrometerview" data-card-id="spectrometer"><div slot="header" class="card-head"><h2>Spectrometer</h2></div><wa-badge slot="header-actions" id="spectrometerBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="spectrometer"></div></wa-card>
+<wa-card class="card activityview" data-card-id="activity"><div slot="header" class="card-head"><h2>Activity</h2></div><wa-badge slot="header-actions" id="activityBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="activity"></div></wa-card>
+<wa-card class="card queueview" data-card-id="queue"><div slot="header" class="card-head"><h2>Command queue</h2></div><wa-badge slot="header-actions" id="queueBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="queue"></div></wa-card>
+<wa-card class="card traceview" data-card-id="trace"><div slot="header" class="card-head"><h2>System trace</h2></div><div class="kv" id="trace"></div></wa-card>
+<wa-card class="card envview" data-card-id="environment"><div slot="header" class="card-head"><h2>Environment</h2></div><div class="kv" id="environment"></div></wa-card>
+<wa-card class="card geometryview" data-card-id="geometry"><div slot="header" class="card-head"><h2>Geometry</h2></div><div class="kv" id="geometry"></div></wa-card>
+<wa-card class="card eventview" data-card-id="events"><div slot="header" class="card-head"><h2>Recent events</h2><span class="card-sub">last 10</span></div><a slot="header-actions" href="/api/events?limit=200" target="_blank" rel="noopener" title="Open the full event log as JSON">Show all</a><div id="events"></div></wa-card>
+<wa-card class="card filesview" data-card-id="files"><div slot="header" class="card-head"><h2>Files</h2></div><wa-button slot="header-actions" id="terminalOpen" size="s" appearance="plain" variant="brand" title="Open the rendered terminal text view">Terminal view</wa-button><div class="kv" id="paths"></div></wa-card>
 </div>
+</main>
+<div class="footer-note">NECST observation progress &middot; auto refresh __REFRESH_MS__ ms &middot; read-only</div>
+<wa-drawer id="terminalDrawer" label="Terminal view" placement="end" light-dismiss><pre id="terminal"></pre></wa-drawer>
 <script>
 const refreshMs = __REFRESH_MS__;
-const PLOT = {w: 660, h: 460, left: 64, right: 612, top: 42, bottom: 362};
-const layoutStorageKey = 'necst-progress-card-layout-v54';
-const oldLayoutStorageKeys = ['necst-progress-card-layout-v53', 'necst-progress-card-layout-v52', 'necst-progress-card-layout-v51', 'necst-progress-card-layout-v50', 'necst-progress-card-layout-v49', 'necst-progress-card-layout-v48', 'necst-progress-card-layout-v47', 'necst-progress-card-layout-v46', 'necst-progress-card-layout-v45', 'necst-progress-card-layout-v44', 'necst-progress-card-layout-v43', 'necst-progress-card-layout-v42'];
+const PLOT = {w: 620, h: 600, left: 74, right: 600, top: 16, bottom: 542};  // square inner plot area (526 x 526) => 1:1 scale
+const layoutStorageKey = 'necst-progress-card-layout-v55';
+const oldLayoutStorageKeys = ['necst-progress-card-layout-v54', 'necst-progress-card-layout-v53', 'necst-progress-card-layout-v52', 'necst-progress-card-layout-v51', 'necst-progress-card-layout-v50', 'necst-progress-card-layout-v49', 'necst-progress-card-layout-v48', 'necst-progress-card-layout-v47', 'necst-progress-card-layout-v46', 'necst-progress-card-layout-v45', 'necst-progress-card-layout-v44', 'necst-progress-card-layout-v43', 'necst-progress-card-layout-v42'];
 const defaultCardLayout = [
-  {id:'position', col:3, row:12},
-  {id:'observation', col:3, row:12},
-  {id:'activity', col:2, row:12},
-  {id:'geometry', col:2, row:12},
-  {id:'environment', col:2, row:12},
-  {id:'planview', col:5, row:24},
-  // Keep the three right-side middle cards as tall as Plan View.  If these
-  // are shorter, Reset layout leaves a four-row gap above System Trace/
-  // Terminal, and the Files/Recent Events cards are auto-placed at different
-  // vertical positions by CSS grid.
-  {id:'plan', col:2, row:24},
-  {id:'queue', col:2, row:24},
-  {id:'spectrometer', col:3, row:24},
-  {id:'trace', col:3, row:7},
-  {id:'terminal', col:3, row:7},
-  {id:'files', col:3, row:7},
-  {id:'events', col:3, row:7}
+  // Three visual columns on the 12-column grid:
+  //   left   (5 cols): Plan view, Geometry
+  //   middle (4 cols): Live position, Activity, System trace
+  //   right  (3 cols): Spectrometer, Command queue, Environment
+  // The row spans of each column add up to the same total so that the bottom
+  // row (Recent events, Files) starts below all three columns.
+  {id:'planview', col:5, row:38},
+  {id:'position', col:4, row:23},
+  {id:'spectrometer', col:3, row:21},
+  {id:'activity', col:4, row:13},
+  {id:'queue', col:3, row:18},
+  {id:'geometry', col:5, row:14},
+  {id:'trace', col:4, row:16},
+  {id:'environment', col:3, row:13},
+  {id:'events', col:8, row:17},
+  {id:'files', col:4, row:9}
 ];
 const defaultLayoutCards = defaultCardLayout.map(x => x.id);
 let layoutUnlocked = false;
 let dragCardId = null;
 let activeResize = null;
-const defaultGridRowPx = 12.8;
-const minGridRowPx = 8.0;
-const maxGridRowPx = 72.0;
-const gridRowStepPx = 1.0;
+const defaultGridRowPx = 4.0;
+const minGridRowPx = 2.0;
+const maxGridRowPx = 16.0;
+const gridRowStepPx = 0.5;
 const defaultCardFontScale = 1.0;
 const minCardFontScale = 0.70;
 const maxCardFontScale = 1.40;
@@ -3845,10 +3985,10 @@ const isSafariBrowser = (() => {
   return /Safari/i.test(ua) && /Apple/i.test(vendor) && !/(Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android)/i.test(ua);
 })();
 const safariCardFontModes = [
-  {label:'Dense', scale:0.78, visual:0.86, className:'safari-density-dense', plotPx:9.5},
-  {label:'Compact', scale:0.90, visual:0.94, className:'safari-density-compact', plotPx:10.2},
-  {label:'Normal', scale:1.00, visual:1.00, className:'safari-density-normal', plotPx:11.0},
-  {label:'Large', scale:1.16, visual:1.12, className:'safari-density-large', plotPx:12.2},
+  {label:'Dense', scale:0.78, visual:0.86, className:'safari-density-dense', plotPx:10.5},
+  {label:'Compact', scale:0.90, visual:0.94, className:'safari-density-compact', plotPx:11.2},
+  {label:'Normal', scale:1.00, visual:1.00, className:'safari-density-normal', plotPx:12.0},
+  {label:'Large', scale:1.16, visual:1.12, className:'safari-density-large', plotPx:13.2},
   {label:'XL', scale:1.32, visual:1.24, className:'safari-density-xlarge', plotPx:13.2}
 ];
 const safariDensityClasses = safariCardFontModes.map(m => m.className);
@@ -3944,7 +4084,47 @@ function readLayoutState() {
     const raw = JSON.parse(localStorage.getItem(layoutStorageKey) || 'null');
     if (raw) return normalizeLayoutState(raw);
   } catch (_) {}
-  return defaultLayoutState();
+  return migrateOldLayoutState() || defaultLayoutState();
+}
+// The card set and grid row unit changed in v55, so old order/sizes cannot be
+// reused as-is.  Keep what still applies (per-card A-/A+ font scale) and tell
+// the operator once that the arrangement was reset.
+function migrateOldLayoutState() {
+  let old = null, oldKey = null;
+  try {
+    for (const key of oldLayoutStorageKeys) {
+      const raw = JSON.parse(localStorage.getItem(key) || 'null');
+      if (raw) { old = raw; oldKey = key; break; }
+    }
+  } catch (_) { return null; }
+  if (!old) return null;
+  const state = defaultLayoutState();
+  const oldFonts = (old && typeof old === 'object' && old.fontScales && typeof old.fontScales === 'object') ? old.fontScales : {};
+  for (const id of defaultLayoutCards) {
+    if (oldFonts[id] !== undefined) state.fontScales[id] = clampNumber(oldFonts[id], minCardFontScale, maxCardFontScale);
+  }
+  writeLayoutState(state);
+  showLayoutMigrationNotice(oldKey);
+  return normalizeLayoutState(state);
+}
+function showLayoutMigrationNotice(oldKey) {
+  const show = () => {
+    const anchor = document.getElementById('message');
+    if (!anchor || document.getElementById('layoutMigrationNotice')) return;
+    const note = document.createElement('div');
+    note.id = 'layoutMigrationNotice';
+    note.className = 'notice';
+    note.title = `previous layout key: ${oldKey}`;
+    note.textContent = 'The card layout was reset for the new design (card order and sizes); per-card font sizes were kept. Use Layout ▾ to rearrange. ';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Dismiss';
+    close.addEventListener('click', () => note.remove());
+    note.appendChild(close);
+    anchor.parentNode.insertBefore(note, anchor);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+  else show();
 }
 function writeLayoutState(state) {
   const valid = normalizeLayoutState(state);
@@ -3962,6 +4142,7 @@ function ensureCardContentWrapper(card) {
   wrapper.className = 'card-content';
   const children = Array.from(card.childNodes);
   for (const child of children) {
+    if (child.nodeType === 1 && child.hasAttribute && child.hasAttribute('slot')) continue;  // wa-card header / header-actions slots
     if (child.nodeType === 1 && child.classList && (child.classList.contains('card-font-tools') || child.classList.contains('resize-grip'))) continue;
     wrapper.appendChild(child);
   }
@@ -3975,9 +4156,9 @@ function applyCardVisualScale(card, fontScale) {
   card.classList.remove(...safariDensityClasses);
   card.dataset.fontScale = String(requestedScale);
   card.style.setProperty('--card-font-scale', String(requestedScale));
-  card.style.setProperty('--card-font-size', '12.2px');
-  card.style.setProperty('--card-plot-font-size', '11px');
-  card.style.fontSize = '12.2px';
+  card.style.setProperty('--card-font-size', '14px');
+  card.style.setProperty('--card-plot-font-size', '12px');
+  card.style.fontSize = '14px';
   if (!content) return;
   content.style.transformOrigin = 'top left';
   if (isSafariBrowser) {
@@ -4526,9 +4707,10 @@ function azUnwrapBadgeHtml(a) {
   const state = String(a.az_unwrap_state || '');
   const role = !a.az_unwrap_valid ? 'warning' : (b !== 0 ? 'important' : 'muted');
   const main = Number.isFinite(b) ? `unwrap ${b > 0 ? '+' : ''}${b}` : 'unwrap ?';
-  const rawBadge = Number.isFinite(raw) && b !== 0 ? `<span class="badge nowrap muted">raw ${raw.toFixed(3)}°</span>` : '';
-  const stateBadge = state && state !== 'ok' ? `<span class="badge nowrap warning">${esc(state)}</span>` : '';
-  return `<div class="unwrap-badges"><span class="badge nowrap ${role}">${esc(main)}</span>${rawBadge}${stateBadge}</div>`;
+  const variant = role === 'warning' ? 'warning' : (role === 'important' ? 'brand' : 'neutral');
+  const rawBadge = Number.isFinite(raw) && b !== 0 ? `<wa-badge class="nowrap" variant="neutral" appearance="filled-outlined">raw ${raw.toFixed(3)}°</wa-badge>` : '';
+  const stateBadge = state && state !== 'ok' ? `<wa-badge class="nowrap" variant="warning" appearance="filled-outlined">${esc(state)}</wa-badge>` : '';
+  return `<div class="unwrap-badges"><wa-badge class="nowrap" variant="${variant}" appearance="filled-outlined">${esc(main)}</wa-badge>${rawBadge}${stateBadge}</div>`;
 }
 function usableText(v) { const t = val(v); return (!t || t === '-' || t === 'None' || t === 'null' || t === 'unknown') ? '' : t; }
 function inferTargetFromName(text) {
@@ -5132,13 +5314,19 @@ function statusFor(item, snapshot, events) {
 }
 function sx(x, bounds) { return PLOT.left + (x-bounds.xmin) * (PLOT.right-PLOT.left) / Math.max(1e-9, bounds.xmax-bounds.xmin); }
 function sy(y, bounds) { return PLOT.bottom - (y-bounds.ymin) * (PLOT.bottom-PLOT.top) / Math.max(1e-9, bounds.ymax-bounds.ymin); }
-function colorFor(status) { return status === 'done' ? '#2ca02c' : status === 'current' ? '#ff7f0e' : '#bdbdbd'; }
+const PLOT_COLORS = {done:'#5fd48a', current:'#f5b83d', pending:'#6b7380', encoder:'#6db3ff'};
+function colorFor(status) { return status === 'done' ? PLOT_COLORS.done : status === 'current' ? PLOT_COLORS.current : PLOT_COLORS.pending; }
+// Side information about the last rendered Plan View (sub-title and the rows under the plot).
+let planViewMeta = {sub: '', rows: []};
+// Recent encoder positions on the current scan line (data coordinates of the map frame).
+const encoderTrail = {key: null, pts: []};
 function renderPlanView(snapshot, plan, events, serverTimeUnix=null) {
   const items = flattenItems(plan);
   const kinds = new Set(items.map(it=>geomOf(it).kind));
   const obsType = String(snapshot?.observation?.type || '').toLowerCase();
   const plot = document.getElementById('plotview');
   if (!plot) return;
+  planViewMeta = {sub: '', rows: []};
   if (kinds.has('skydip_elevation') || obsType.includes('sky')) {
     plot.innerHTML = renderSkydipSvg(snapshot, items, events);
     schedulePlanPlotResize();
@@ -5149,6 +5337,7 @@ function renderPlanView(snapshot, plan, events, serverTimeUnix=null) {
     schedulePlanPlotResize();
     return;
   }
+  planViewMeta = {sub: 'no plottable geometry', rows: []};
   plot.innerHTML = '<div>No plottable geometry yet.</div>';
   plot.style.removeProperty('--plan-plot-render-w');
   plot.style.removeProperty('--plan-plot-render-h');
@@ -5223,7 +5412,7 @@ function renderPoint(row, b) {
     ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${colorFor(row.status)}" stroke="${row.status==='current'?'var(--bg)':'none'}" stroke-width="2"/>`
     : `<path d="M ${x} ${y-r-2} L ${x+r+2} ${y} L ${x} ${y+r+2} L ${x-r-2} ${y} Z" fill="${colorFor(row.status)}" stroke="var(--bg)" stroke-width="1.5"/>`;
   const suffix = clipped.clipped ? ' (outside)' : '';
-  const text = label ? `<text x="${Math.min(PLOT.w-135, x+7)}" y="${Math.max(16, y-6)}" font-size="12" font-weight="700">${esc(label + suffix)}</text>` : '';
+  const text = label ? `<text x="${Math.min(PLOT.w-135, x+7)}" y="${Math.max(16, y-6)}" font-size="13" font-weight="700">${esc(label + suffix)}</text>` : '';
   return shape + text;
 }
 
@@ -5373,7 +5562,7 @@ function pointSequencePath(pointRows, b) {
     const x1 = sx(p1.a[0], b), y1 = sy(p1.a[1], b);
     const x2 = sx(p2.a[0], b), y2 = sy(p2.a[1], b);
     const traveled = p1.status === 'done' && p2.status !== 'pending';
-    const stroke = traveled ? '#2ca02c' : 'var(--muted)';
+    const stroke = traveled ? PLOT_COLORS.done : 'var(--muted)';
     const opacity = traveled ? 0.45 : 0.25;
     out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="1.2" opacity="${opacity}"/>`;
   }
@@ -5547,40 +5736,96 @@ function pointAtFraction(a, b, t) { return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a
 function renderNowMarker(row, p, b, label) {
   if (!row || !p) return '';
   const x=sx(p[0],b), y=sy(p[1],b);
-  return `<g><circle cx="${x}" cy="${y}" r="6" fill="#ff7f0e" stroke="var(--bg)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2" fill="var(--bg)"/><text x="${Math.min(PLOT.w-120, x+9)}" y="${Math.max(18, y-10)}" font-size="11" font-weight="700">${esc(label)}</text></g>`;
+  const lx = Math.min(PLOT.right-110, x+9);
+  return `<g><circle cx="${x}" cy="${y}" r="6" fill="${PLOT_COLORS.current}" stroke="var(--bg)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2" fill="var(--bg)"/><text x="${lx}" y="${Math.max(PLOT.top+14, y-10)}" font-size="13" font-weight="700" style="fill:${PLOT_COLORS.current}">${esc(label)}</text></g>`;
 }
 function mapAxisLabels(rows) {
   const offsetBasis = rows.some(r => r.coordSource === 'offset_arcsec' || (r.coordSource === 'offset' && (String(r.mode || '').toUpperCase() === 'ON' || r.kind === 'grid_point')));
   if (offsetBasis) {
     const r = rows.find(x=>x.coordSource === 'offset_arcsec' || x.coordSource === 'offset') || rows[0] || {};
     const frame = r.frame || 'map';
-    return {x:`actual map offset x (arcsec, ${frame})`, y:`map offset y (arcsec, ${frame})`, unit:'arcsec'};
+    if (frameLooksRadec(frame)) return {x:'\u0394RA cos \u03b4 [arcsec]', y:'\u0394Dec [arcsec]', unit:'arcsec', frame, offsets:true};
+    if (frameLooksGalactic(frame)) return {x:'\u0394l cos b [arcsec]', y:'\u0394b [arcsec]', unit:'arcsec', frame, offsets:true};
+    return {x:`map offset x [arcsec] (${frame})`, y:`map offset y [arcsec] (${frame})`, unit:'arcsec', frame, offsets:true};
   }
   const r = rows.find(x=>x.frame) || rows[0] || {};
   const frame = r.frame || 'map'; const unit = r.unit || 'deg';
-  if (frameLooksRadec(frame)) return {x:`RA (${unit})`, y:`Dec (${unit})`, unit};
-  if (frameLooksGalactic(frame)) return {x:`Galactic l (${unit})`, y:`Galactic b (${unit})`, unit};
-  return {x:`${frame} x (${unit})`, y:`${frame} y (${unit})`, unit};
+  if (frameLooksRadec(frame)) return {x:`RA [${unit}]`, y:`Dec [${unit}]`, unit, frame};
+  if (frameLooksGalactic(frame)) return {x:`Galactic l [${unit}]`, y:`Galactic b [${unit}]`, unit, frame};
+  return {x:`${frame} x [${unit}]`, y:`${frame} y [${unit}]`, unit, frame};
 }
-function fmtAxisNumber(v, axes) {
+function fmtAxisNumber(v, axes, digits=null) {
   if (!Number.isFinite(v)) return '-';
-  return axes?.unit === 'arcsec' ? v.toFixed(0) : v.toFixed(3);
+  if (axes?.unit === 'arcsec') {
+    const t = v.toFixed(0);
+    return v > 0.5 ? '+' + t : (Math.abs(v) < 0.5 ? '0' : t.replace('-', '\u2212'));
+  }
+  return v.toFixed(digits === null ? 3 : digits).replace('-', '\u2212');
 }
+function niceTicks(lo, hi, target=6) {
+  const span = hi - lo;
+  if (!(span > 0) || !Number.isFinite(span)) return {ticks: [], step: 1};
+  const raw = span / target;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / pow;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * pow;
+  const ticks = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) ticks.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return {ticks, step};
+}
+function tickDigits(step) { return Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9))); }
 function axisDecorations(b, axes) {
-  const x0in = b.xmin <= 0 && 0 <= b.xmax;
-  const y0in = b.ymin <= 0 && 0 <= b.ymax;
-  const lx = Number.isFinite(b.dataXmin) ? b.dataXmin : b.xmin;
-  const rx = Number.isFinite(b.dataXmax) ? b.dataXmax : b.xmax;
-  const by = Number.isFinite(b.dataYmin) ? b.dataYmin : b.ymin;
-  const ty = Number.isFinite(b.dataYmax) ? b.dataYmax : b.ymax;
   let out = '';
-  out += `<text class="plot-note" text-anchor="middle" x="${sx(lx,b)}" y="${PLOT.bottom+18}">${esc(fmtAxisNumber(lx, axes))}</text>`;
-  out += `<text class="plot-note" text-anchor="middle" x="${sx(rx,b)}" y="${PLOT.bottom+18}">${esc(fmtAxisNumber(rx, axes))}</text>`;
-  out += `<text class="plot-note" text-anchor="end" x="${PLOT.left-9}" y="${sy(by,b)+4}" >${esc(fmtAxisNumber(by, axes))}</text>`;
-  out += `<text class="plot-note" text-anchor="end" x="${PLOT.left-9}" y="${sy(ty,b)+4}" >${esc(fmtAxisNumber(ty, axes))}</text>`;
-  if (x0in) out += `<line x1="${sx(0,b)}" y1="${PLOT.top}" x2="${sx(0,b)}" y2="${PLOT.bottom}" stroke="var(--muted)" stroke-dasharray="3 3" opacity="0.45"/>`;
-  if (y0in) out += `<line x1="${PLOT.left}" y1="${sy(0,b)}" x2="${PLOT.right}" y2="${sy(0,b)}" stroke="var(--muted)" stroke-dasharray="3 3" opacity="0.45"/>`;
+  const xt = niceTicks(b.xmin, b.xmax), yt = niceTicks(b.ymin, b.ymax);
+  const xd = tickDigits(xt.step), yd = tickDigits(yt.step);
+  for (const v of xt.ticks) {
+    const x = sx(v, b);
+    out += `<line x1="${x}" y1="${PLOT.top}" x2="${x}" y2="${PLOT.bottom}" stroke="var(--muted)" opacity="${v === 0 ? 0.30 : 0.14}"${v === 0 ? ' stroke-dasharray="3 3"' : ''}/>`;
+    out += `<text class="plot-note" text-anchor="middle" x="${x}" y="${PLOT.bottom+18}">${esc(fmtAxisNumber(v, axes, xd))}</text>`;
+  }
+  for (const v of yt.ticks) {
+    const y = sy(v, b);
+    out += `<line x1="${PLOT.left}" y1="${y}" x2="${PLOT.right}" y2="${y}" stroke="var(--muted)" opacity="${v === 0 ? 0.30 : 0.14}"${v === 0 ? ' stroke-dasharray="3 3"' : ''}/>`;
+    out += `<text class="plot-note" text-anchor="end" x="${PLOT.left-8}" y="${y+4}">${esc(fmtAxisNumber(v, axes, yd))}</text>`;
+  }
   return out;
+}
+function arrowHead(x1, y1, x2, y2, color, size=7, opacity=0.95) {
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+  if (!(len > 1e-6)) return '';
+  const ux = dx / len, uy = dy / len;
+  const bx = x2 - ux * size, by = y2 - uy * size;
+  return `<polygon points="${x2},${y2} ${bx - uy * size * 0.55},${by + ux * size * 0.55} ${bx + uy * size * 0.55},${by - ux * size * 0.55}" fill="${color}" opacity="${opacity}"/>`;
+}
+function medianOf(xs) {
+  const a = xs.filter(Number.isFinite).sort((p, q) => p - q);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : 0.5 * (a[m - 1] + a[m]);
+}
+function scanSummaryRows(ls, axes) {
+  const rows = [];
+  const lr = ls.lineRows || [];
+  if (!lr.length) return rows;
+  const ref = ls.currentRow || lr[0];
+  const digits = axes?.unit === 'arcsec' ? 0 : 3;
+  const f = (p) => `(${fmtAxisNumber(p[0], axes, digits)}, ${fmtAxisNumber(p[1], axes, digits)})`;
+  let zig = '';
+  if (lr.length >= 3) {
+    const d = lr.slice(0, 4).map(r => Math.sign(r.b[0] - r.a[0]) || Math.sign(r.b[1] - r.a[1]));
+    let alt = true;
+    for (let i = 1; i < d.length; i++) if (!(d[i] !== 0 && d[i] === -d[i - 1])) alt = false;
+    zig = alt ? ' \u00b7 boustrophedon' : ' \u00b7 one-way';
+  }
+  rows.push(['Scan', `${f(ref.a)} \u2192 ${f(ref.b)} ${axes?.unit || ''}${zig}`.trim()]);
+  let spacing = null;
+  if (lr.length >= 2) {
+    const horizontal = Math.abs(ref.b[0] - ref.a[0]) >= Math.abs(ref.b[1] - ref.a[1]);
+    const k = horizontal ? 1 : 0;
+    spacing = medianOf(lr.slice(1).map((r, i) => Math.abs(r.a[k] - lr[i].a[k])).filter(x => x > 1e-12));
+  }
+  rows.push(['Lines', `${lr.length} planned${spacing ? ` \u00b7 ${axes?.unit === 'arcsec' ? spacing.toFixed(1) : spacing.toPrecision(3)} ${axes?.unit || ''} spacing` : ''}`]);
+  return rows;
 }
 function renderMapSvg(snapshot, items, events, serverTimeUnix=null) {
   const collected = collectMapRows(snapshot, items, events);
@@ -5613,12 +5858,33 @@ function renderMapSvg(snapshot, items, events, serverTimeUnix=null) {
     : (obsType.includes('opticalpointing') && !ls.total && pointRows.length >= 2
       ? pointSequencePath(pointRows, b)
       : '');
+  // Direction arrow heads: every line when there are few, otherwise a thinned subset (+ the current line).
+  const lineCount = drawRows.filter(r => r.b).length;
+  const arrowEvery = Math.max(1, Math.ceil(lineCount / 30));
+  const lineOrder = new Map(lineRowsFrom(rows).map((r, i) => [r, i]));
   const lineEls = drawRows.map(r => {
     if (!r.b) return renderPoint(r,b);
     const x1=sx(r.a[0],b), y1=sy(r.a[1],b), x2=sx(r.b[0],b), y2=sy(r.b[1],b);
-    const arrow = r.status === 'current' ? ' marker-end="url(#arrowhead)"' : '';
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${colorFor(r.status)}" stroke-width="${r.status==='current'?4:2}" opacity="${r.status==='pending'?0.55:0.95}"${arrow}/>`;
+    const color = colorFor(r.status);
+    const showArrow = r.status === 'current' || ((lineOrder.get(r) ?? 0) % arrowEvery === 0);
+    const head = showArrow ? arrowHead(x1, y1, x2, y2, color, r.status === 'current' ? 10 : 7, r.status==='pending'?0.7:0.95) : '';
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${r.status==='current'?3.5:2}" opacity="${r.status==='pending'?0.7:0.95}"/>${head}`;
   }).join('');
+  // Encoder trace: recent encoder positions on the current line (only when the
+  // encoder frame matches the map frame, i.e. when the telescope marker is drawn).
+  let trailEls = '';
+  if (currentRow && telescopeCanOverlay && enc) {
+    const trailKey = lineMotionKey(snapshot, currentRow);
+    if (encoderTrail.key !== trailKey) { encoderTrail.key = trailKey; encoderTrail.pts = []; }
+    const last = encoderTrail.pts[encoderTrail.pts.length - 1];
+    if (!last || Math.hypot(last[0]-enc[0], last[1]-enc[1]) > 1e-9) encoderTrail.pts.push([enc[0], enc[1]]);
+    if (encoderTrail.pts.length > 400) encoderTrail.pts.splice(0, encoderTrail.pts.length - 400);
+  } else if (!currentRow) {
+    encoderTrail.key = null; encoderTrail.pts = [];
+  }
+  if (currentRow && encoderTrail.pts.length >= 2 && encoderTrail.key === lineMotionKey(snapshot, currentRow)) {
+    trailEls = `<polyline points="${encoderTrail.pts.map(p => `${sx(p[0],b).toFixed(1)},${sy(p[1],b).toFixed(1)}`).join(' ')}" fill="none" stroke="${PLOT_COLORS.encoder}" stroke-width="1.6" stroke-linejoin="round" opacity="0.95"/>`;
+  }
   const liveEls = nowPoint ? renderNowMarker(currentRow, nowPoint, b, nowLabel) : '';
   let countText = '', note = '';
   if (ls.total) {
@@ -5651,7 +5917,16 @@ function renderMapSvg(snapshot, items, events, serverTimeUnix=null) {
     countText = `Point ${c.done}/${c.total} done, cur ${c.current}, rem ${c.remaining}`;
     note = 'orange=current; HOT hidden';
   }
-  return `<svg width="${PLOT.w}" height="${PLOT.h}" viewBox="0 0 ${PLOT.w} ${PLOT.h}" role="img" preserveAspectRatio="xMidYMid meet"><defs><marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ff7f0e"/></marker></defs><rect x="1" y="1" width="${PLOT.w-2}" height="${PLOT.h-2}" fill="none" stroke="#9995"/><line x1="${PLOT.left}" y1="${PLOT.bottom}" x2="${PLOT.right}" y2="${PLOT.bottom}" stroke="#777"/><line x1="${PLOT.left}" y1="${PLOT.top}" x2="${PLOT.left}" y2="${PLOT.bottom}" stroke="#777"/><text class="axis-label" x="${(PLOT.left+PLOT.right)/2-55}" y="${PLOT.bottom+42}">${esc(axes.x)}</text><text class="axis-label" transform="translate(17 ${(PLOT.top+PLOT.bottom)/2+35}) rotate(-90)">${esc(axes.y)}</text>${axisDecorations(b, axes)}${sequencePath}${lineEls}${liveEls}<text x="${PLOT.left}" y="${PLOT.h-36}" font-size="10">${esc(countText)}</text><text x="${PLOT.left}" y="${PLOT.h-18}" font-size="10">${esc(note)}</text></svg>`;
+  const metaRows = [];
+  metaRows.push(...scanSummaryRows(ls, axes));
+  metaRows.push(['Progress', countText]);
+  if (note) metaRows.push(['Marker', note]);
+  // Equal pixel scale is a true 1:1 on the sky only for offsets (\u0394RA cos \u03b4).
+  // Absolute RA/l degrees are not scaled by cos \u03b4 / cos b, so say so.
+  const absoluteLon = !axes.offsets && (frameLooksRadec(axes.frame || '') || frameLooksGalactic(axes.frame || ''));
+  const scaleNote = axes.offsets ? '1:1' : (absoluteLon ? `equal deg scale (no cos ${frameLooksGalactic(axes.frame || '') ? 'b' : '\u03b4'})` : 'equal scale');
+  planViewMeta = {sub: `${axes.offsets ? (axes.frame + ' offsets') : (axes.frame || 'map')} \u00b7 ${scaleNote}`, rows: metaRows};
+  return `<svg width="${PLOT.w}" height="${PLOT.h}" viewBox="0 0 ${PLOT.w} ${PLOT.h}" role="img" aria-label="Plan view" preserveAspectRatio="xMidYMid meet"><rect x="${PLOT.left}" y="${PLOT.top}" width="${PLOT.right-PLOT.left}" height="${PLOT.bottom-PLOT.top}" fill="none" stroke="var(--necst-border)"/>${axisDecorations(b, axes)}<text class="axis-label" text-anchor="middle" x="${(PLOT.left+PLOT.right)/2}" y="${PLOT.bottom+42}">${esc(axes.x)}</text><text class="axis-label" text-anchor="middle" transform="translate(16 ${(PLOT.top+PLOT.bottom)/2}) rotate(-90)">${esc(axes.y)}</text>${sequencePath}${lineEls}${trailEls}${liveEls}</svg>`;
 }
 function skydipRowsFrom(snapshot, items, events) {
   const rows=[];
@@ -5685,63 +5960,405 @@ function renderSkydipSvg(snapshot, items, events) {
     const x=sx(r.x,b), y=sy(r.y,b);
     const mode=String(r.label || '').toUpperCase();
     const label = mode === 'HOT' ? 'HOT/load' : (r.status==='current' ? `${mode || 'SKY'} now` : '');
-    const text = label ? `<text x="${Math.min(PLOT.w-125, x+8)}" y="${Math.max(18, y-10)}" font-size="11" font-weight="700">${esc(label)}</text>` : '';
+    const text = label ? `<text x="${Math.min(PLOT.w-125, x+8)}" y="${Math.max(18, y-10)}" font-size="13" font-weight="700">${esc(label)}</text>` : '';
     return `<circle cx="${x}" cy="${y}" r="${r.status==='current'?6:4}" fill="${colorFor(r.status)}" stroke="${r.status==='current'?'var(--bg)':'none'}" stroke-width="2"/>${text}`;
   }).join('');
   const c = pointCounts(rows);
   const cur = rows.find(r=>r.status==='current');
   const curText = cur ? `Current elevation ${cur.y.toFixed(1)} deg at step ${cur.x}/${rows.length}` : `Elevation sequence ${rows.length} steps`;
-  return `<svg width="${PLOT.w}" height="${PLOT.h}" viewBox="0 0 ${PLOT.w} ${PLOT.h}" role="img" preserveAspectRatio="xMidYMid meet"><rect x="1" y="1" width="${PLOT.w-2}" height="${PLOT.h-2}" fill="none" stroke="#9995"/><line x1="${PLOT.left}" y1="${PLOT.bottom}" x2="${PLOT.right}" y2="${PLOT.bottom}" stroke="#777"/><line x1="${PLOT.left}" y1="${PLOT.top}" x2="${PLOT.left}" y2="${PLOT.bottom}" stroke="#777"/>${grid}<polyline points="${poly}" fill="none" stroke="#9467bd" stroke-width="2"/>${pts}<text class="axis-label" x="${(PLOT.left+PLOT.right)/2-58}" y="${PLOT.bottom+42}">sequence step</text><text class="axis-label" transform="translate(17 ${(PLOT.top+PLOT.bottom)/2+35}) rotate(-90)">elevation (deg)</text><text x="${PLOT.left}" y="${PLOT.h-36}" font-size="10">Skydip ${c.done}/${c.total} done, cur ${c.current}, rem ${c.remaining}: ${esc(curText)}</text><text x="${PLOT.left}" y="${PLOT.h-18}" font-size="10">elevation vs sequence; HOT/load labelled when present</text></svg>`;
+  planViewMeta = {sub: 'elevation vs sequence step', rows: [['Progress', `Skydip ${c.done}/${c.total} done, cur ${c.current}, rem ${c.remaining}: ${curText}`], ['Note', 'HOT/load labelled when present']]};
+  return `<svg width="${PLOT.w}" height="${PLOT.h}" viewBox="0 0 ${PLOT.w} ${PLOT.h}" role="img" aria-label="Skydip plan view" preserveAspectRatio="xMidYMid meet"><rect x="${PLOT.left}" y="${PLOT.top}" width="${PLOT.right-PLOT.left}" height="${PLOT.bottom-PLOT.top}" fill="none" stroke="var(--necst-border)"/>${grid}<polyline points="${poly}" fill="none" stroke="#9467bd" stroke-width="2"/>${pts}<text class="axis-label" text-anchor="middle" x="${(PLOT.left+PLOT.right)/2}" y="${PLOT.bottom+42}">sequence step [#]</text><text class="axis-label" text-anchor="middle" transform="translate(16 ${(PLOT.top+PLOT.bottom)/2}) rotate(-90)">elevation [deg]</text></svg>`;
 }
+// ---------------------------------------------------------------------------
+// Page chrome: header clocks, data freshness, alerts, per-card status badges.
+// All of this is derived from the data /api/state already returns.
+// ---------------------------------------------------------------------------
+const STALE_AFTER_SEC = 2.0;
+const ALERT_WATCH_TEXT = 'Watching: snapshot age > 2 s · tracking while required · phase/chopper mismatch · missing spectrometer streams · queue guard · time sync';
+const serverClock = {baseUnix: null, fetchedAtMs: 0};
+const sustainedSince = {};
+function sustained(key, cond, sec) {
+  const now = Date.now();
+  if (!cond) { delete sustainedSince[key]; return false; }
+  if (!(key in sustainedSince)) sustainedSince[key] = now;
+  return (now - sustainedSince[key]) / 1000 >= sec;
+}
+function finiteUnix(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function hmsText(sec) {
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n < 0) return '-';
+  const t = Math.round(n);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function localTimeText(unix) {
+  const t = finiteUnix(unix);
+  return t === null ? '-' : new Date(t * 1000).toLocaleTimeString([], {hour12: false});
+}
+function setBadge(id, variant, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el.getAttribute('variant') !== variant) el.setAttribute('variant', variant);
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
+function setCardAlert(cardId, level) {
+  const card = document.querySelector(`[data-card-id="${cardId}"]`);
+  if (!card) return;
+  card.classList.toggle('necst-card--danger', level === 'danger');
+  card.classList.toggle('necst-card--warning', level === 'warning');
+}
+function dataFreshness(snap, serverTimeUnix, finalState, lifeState) {
+  // Age of the newest live feed in the snapshot.  The encoder is included
+  // because it publishes continuously while ROS is alive; section, queue and
+  // tracking topics can be quiet between scan lines, so on their own they
+  // would raise false "stale" alarms.
+  const a = snap?.activity || {}, ant = snap?.antenna || {}, q = snap?.antenna_command_queue || {}, sp = snap?.spectrometer || {};
+  const now = finiteUnix(serverTimeUnix);
+  const pool = [a.control_section_publish_time_unix, ant.tracking_status_time_unix, q.publish_time_unix, sp.publish_time_unix, ant.encoder_time_unix, ant.command_time_unix].map(finiteUnix).filter(x => x !== null);
+  const updated = finiteUnix(snap?.time?.updated_at_unix);
+  if (now === null) return {mode: 'unknown', age: null, stale: false};
+  if (finalState) return {mode: 'final', age: updated === null ? null : Math.max(0, now - updated), stale: false};
+  if (pool.length) {
+    const age = Math.max(0, now - Math.max(...pool));
+    // Only a running observation needs a continuous feed; when idle or
+    // starting, an old value is shown as old but is not raised as an alarm.
+    const running = String(lifeState || '').toLowerCase() === 'running';
+    return {mode: 'live', age, stale: running && age > STALE_AFTER_SEC, old: age > STALE_AFTER_SEC, updated};
+  }
+  // File-only snapshot (no live ROS feeds): it is written on events, not on a
+  // heartbeat, so a long age is normal and is not treated as an alert.
+  return {mode: 'file', age: updated === null ? null : Math.max(0, now - updated), stale: false, updated};
+}
+function chopperState(snap) {
+  const ch = snap?.chopper || {};
+  if (!ch || !Object.keys(ch).length) return '';
+  const raw = String(ch.state ?? '').trim().toLowerCase();
+  if (raw === 'in' || raw === 'out') return raw;
+  if (ch.insert === true) return 'in';
+  if (ch.insert === false) return 'out';
+  return '';
+}
+function chopperMismatch(snap) {
+  // HOT needs the load inserted (IN); ON / OFF / SKY need it removed (OUT).
+  const a = snap?.activity || {};
+  if (a.live_motion_active === false) return null;
+  const phase = String(a.phase || '').toUpperCase();
+  const state = chopperState(snap);
+  if (!state) return null;
+  const expected = phase === 'HOT' ? 'in' : (['ON', 'OFF', 'SKY'].includes(phase) ? 'out' : '');
+  if (!expected || state === expected) return null;
+  return {phase, state: state.toUpperCase(), expected: expected.toUpperCase()};
+}
+function metadataMismatch(snap) {
+  const a = snap?.activity || {}, d = snap?.data || {}, sp = snap?.spectrometer || {};
+  if (a.live_motion_active === false) return null;
+  if (String(a.data_state || '').toLowerCase() !== 'integrating') return null;
+  if (isBlank(d.expected_metadata_position) || isBlank(sp.metadata_position)) return null;
+  const want = String(d.expected_metadata_position).toUpperCase(), got = String(sp.metadata_position).toUpperCase();
+  return want === got ? null : {expected: want, actual: got};
+}
+function trackingAlertText(snap) {
+  const a = snap?.antenna || {};
+  if (!a.tracking_status_available) return 'Tracking status unavailable while required';
+  const err = degToArcsec(a.tracking_error_deg), thr = degToArcsec(a.tracking_threshold_deg);
+  const errText = Number.isFinite(err) ? `${err.toFixed(1)}″` : 'unknown error';
+  return `Tracking not OK while required (${errText}${Number.isFinite(thr) ? ` > ${thr.toFixed(0)}″` : ''})`;
+}
+function computeAlerts(snap, fresh, finalState) {
+  const alerts = [];
+  const a = snap?.antenna || {}, q = snap?.antenna_command_queue || {}, sp = snap?.spectrometer || {}, ts = snap?.time_sync || {};
+  if (fresh.stale) alerts.push({id: 'stale', level: 'danger', text: `Snapshot stale ${fresh.age.toFixed(1)} s — values may be old`, cards: []});
+  if (!finalState && trackingProblem(snap)) alerts.push({id: 'tracking', level: 'danger', text: trackingAlertText(snap), cards: ['position']});
+  const cm = chopperMismatch(snap);
+  if (sustained('chopper', !!cm, 3.0) && cm) alerts.push({id: 'chopper', level: 'danger', text: `Chopper ${cm.state} during ${cm.phase} (expected ${cm.expected})`, cards: ['spectrometer', 'activity']});
+  const mm = metadataMismatch(snap);
+  if (sustained('metadata', !!mm, 3.0) && mm) alerts.push({id: 'metadata', level: 'danger', text: `Spectrometer metadata ${mm.actual} ≠ expected ${mm.expected}`, cards: ['spectrometer']});
+  const missing = Number(sp.missing_board_count);
+  if (Number.isFinite(missing) && missing > 0) alerts.push({id: 'missing', level: 'warning', text: `Spectrometer: ${missing} board${missing === 1 ? '' : 's'} missing`, cards: ['spectrometer']});
+  if (q.guard_latched) alerts.push({id: 'guard', level: 'warning', text: `Queue guard latched${isBlank(q.reason) ? '' : ` (${q.reason})`}`, cards: ['queue']});
+  if (ts.enabled === true && ['bad', 'warn'].includes(String(ts.status || '').toLowerCase())) alerts.push({id: 'timesync', level: 'warning', text: `Time sync ${String(ts.status).toLowerCase() === 'bad' ? 'NG' : 'warning'}: ${ts.summary || 'check NTP'}`, cards: ['environment']});
+  return alerts;
+}
+function renderAlerts(alerts) {
+  const box = document.getElementById('alerts');
+  const title = document.getElementById('alertTitle');
+  const list = document.getElementById('alertList');
+  const level = alerts.some(x => x.level === 'danger') ? 'danger' : (alerts.length ? 'warning' : 'success');
+  if (box.getAttribute('variant') !== level) box.setAttribute('variant', level);
+  const header = document.getElementById('progressHeader');
+  if (header) header.dataset.accent = level === 'success' ? 'neutral' : level;
+  title.textContent = alerts.length ? `${alerts.length} alert${alerts.length === 1 ? '' : 's'}` : 'No alerts';
+  list.innerHTML = alerts.length ? alerts.map(x => `<span class="lv-${x.level}">${esc(x.text)}</span>`).join('') : esc(ALERT_WATCH_TEXT);
+  const byCard = {};
+  for (const al of alerts) for (const id of al.cards || []) byCard[id] = (byCard[id] === 'danger' || al.level === 'danger') ? 'danger' : 'warning';
+  for (const id of ['position', 'spectrometer', 'activity', 'queue', 'trace', 'environment', 'planview', 'geometry']) setCardAlert(id, byCard[id] || '');
+}
+function renderFreshness(fresh, finalState, lifeState) {
+  if (fresh.mode === 'live') {
+    setBadge('freshBadge', fresh.stale ? 'danger' : (fresh.old ? 'neutral' : 'success'), `${fresh.stale ? 'Stale' : (fresh.old ? 'Last data' : 'Live')} · ${fresh.age.toFixed(1)} s`);
+  } else if (fresh.mode === 'final') {
+    setBadge('freshBadge', 'neutral', String(lifeState || 'finished'));
+  } else if (fresh.mode === 'file') {
+    setBadge('freshBadge', 'neutral', fresh.age === null ? 'Snapshot' : `Snapshot · ${fresh.age.toFixed(0)} s ago`);
+  } else {
+    setBadge('freshBadge', 'neutral', 'No data');
+  }
+}
+function renderTimeSource(snap) {
+  const el = document.getElementById('timeSrc');
+  if (!el) return;
+  const sp = snap?.spectrometer || {};
+  const ts = snap?.time_sync || {};
+  let text = 'GPS · IRIG-B', cls = '';
+  if (!sp || !Object.keys(sp).length) { text = 'GPS · IRIG-B n/a'; }
+  else {
+    const row = spectrometerIrigbRow(sp);
+    if (row[2] === 'critical') { text = `${row[1]} · IRIG-B`; cls = 'critical'; }
+  }
+  let title = 'Time source reported by the spectrometer (IRIG-B)';
+  if (ts.enabled === true) {
+    const st = String(ts.status || '').toLowerCase();
+    if (st !== 'ok') { text += ` · NTP ${st === 'bad' ? 'NG' : (st || '?')}`; if (!cls) cls = 'warning'; }
+    if (ts.summary) title += ` / ${ts.summary}`;
+  }
+  el.textContent = text;
+  el.title = title;
+  el.className = 'timesrc' + (cls ? ' ' + cls : '');
+}
+function tickClock() {
+  const el = document.getElementById('clockUtc');
+  if (!el || serverClock.baseUnix === null) return;
+  const now = serverClock.baseUnix + (Date.now() - serverClock.fetchedAtMs) / 1000;
+  el.textContent = new Date(now * 1000).toISOString().substring(11, 19);
+}
+function ntpRow(snap) {
+  const ts = snap?.time_sync || {};
+  if (ts.enabled !== true) return null;
+  const st = String(ts.status || '').toLowerCase();
+  const maxMs = (ts.max_offset_ms === null || ts.max_offset_ms === undefined || ts.max_offset_ms === '') ? NaN : Number(ts.max_offset_ms);
+  const maxText = Number.isFinite(maxMs) ? ` · max ${Math.round(Math.abs(maxMs) * 1000)} µs` : '';
+  const counts = Number.isFinite(Number(ts.ok_count)) && Number.isFinite(Number(ts.host_count)) ? `${ts.ok_count} / ${ts.host_count} OK` : (st || 'unknown');
+  return ['NTP', counts + maxText, st === 'ok' ? '' : (st === 'bad' ? 'warning' : (st === 'warn' ? 'warning' : 'muted')), ts.summary || ''];
+}
+function renderPositionBig(snap) {
+  const a = snap?.antenna || {};
+  const frame = String(a.encoder_frame || 'altaz').toLowerCase();
+  const isAzEl = ['altaz', 'alt-az', 'azel'].includes(frame);
+  const lon = Number(a.encoder_lon_deg), lat = Number(a.encoder_lat_deg);
+  const cmdOk = a.command_valid === true && Number.isFinite(Number(a.command_lon_deg)) && Number.isFinite(Number(a.command_lat_deg));
+  const num = (v, d=3) => Number.isFinite(v) ? `${v.toFixed(d)}°` : '-';
+  const el = document.getElementById('positionBig');
+  const sub = document.getElementById('positionSub');
+  if (sub) sub.textContent = isAzEl ? 'AltAz' : String(a.encoder_frame || '');
+  el.innerHTML = `<div><div class="a-label">${isAzEl ? 'Azimuth' : 'Longitude'}</div><div class="a-big" title="${esc(Number.isFinite(lon) ? lon.toFixed(5) : '-')}">${esc(num(lon))}</div><div class="a-cmd">cmd ${cmdOk ? esc(num(Number(a.command_lon_deg))) : '-'}</div></div><div><div class="a-label">${isAzEl ? 'Elevation' : 'Latitude'}</div><div class="a-big" title="${esc(Number.isFinite(lat) ? lat.toFixed(5) : '-')}">${esc(num(lat))}</div><div class="a-cmd">cmd ${cmdOk ? esc(num(Number(a.command_lat_deg))) : '-'}</div></div>`;
+}
+function renderPositionBadge(snap) {
+  const a = snap?.antenna || {};
+  const expected = trackingExpected(snap);
+  if (!a.tracking_status_available) setBadge('positionBadge', expected ? 'danger' : 'neutral', expected ? 'No tracking status' : 'Tracking n/a');
+  else if (a.tracking_ok) setBadge('positionBadge', 'success', '● Tracking');
+  else if (expected) setBadge('positionBadge', 'danger', '● Tracking NG');
+  else setBadge('positionBadge', 'neutral', 'Not tracking');
+}
+function renderHero(snap, psummary, s, fresh, lifeState, finalState) {
+  const obs = snap?.observation || {}, timing = snap?.time || {}, act = snap?.activity || {}, plan = snap?.plan || {};
+  document.getElementById('heroTarget').textContent = displayTarget(snap);
+  setBadge('heroType', 'brand', usableText(obs.type) || '');
+  const st = String(lifeState || '').toLowerCase();
+  setBadge('heroState', st === 'running' ? 'success' : (st === 'finished' ? 'brand' : (st === 'error' || st === 'aborted' ? 'danger' : (st === 'cleanup' ? 'warning' : 'neutral'))), st ? `● ${st.charAt(0).toUpperCase()}${st.slice(1)}` : '');
+  const roleLabel = [usableText(psummary.role), usableText(psummary.label) || usableText(psummary.progress)].filter(Boolean).join(' · ');
+  kvSmart('heroKv', [['Obs file', usableText(obs.obs_file) || '-'], ['Record', shortRecordName(obs.record_name, 40)], ['Role · label', roleLabel || '-']]);
+  // tiles
+  const basis = String(psummary.basis || '');
+  const linesLabel = basis.includes('scan line') ? 'Scan lines' : (basis.includes('elevation') ? 'Elevation steps' : (basis.includes('grid') ? 'Grid ON points' : (basis.includes('target visit') ? 'ON visits' : 'Schedule steps')));
+  const doneN = Number(psummary.completed), totN = Number(psummary.total), remN = Number(psummary.remaining);
+  document.getElementById('tileLinesLabel').textContent = linesLabel;
+  document.getElementById('tileLinesValue').textContent = (Number.isFinite(doneN) && Number.isFinite(totN) && totN > 0) ? `${doneN} / ${totN}` : (psummary.schedule_step || '-');
+  document.getElementById('tileLinesSub').textContent = Number.isFinite(remN) ? `${remN} remaining` : (basis || '-');
+  document.getElementById('tileElapsedValue').textContent = hmsText(timing.elapsed_sec);
+  const elapsedSub = document.getElementById('tileElapsedSub');
+  const frozen = fresh.stale && !finalState;
+  elapsedSub.textContent = frozen ? `frozen at ${localTimeText(fresh.updated ?? timing.updated_at_unix)}` : 'since start';
+  elapsedSub.className = 't-sub' + (frozen ? ' warning' : '');
+  document.getElementById('tileElapsed').className = 'tile' + (frozen ? ' warning' : '');
+  const rem = Number(timing.estimated_remaining_sec);
+  document.getElementById('tileRemainingValue').textContent = Number.isFinite(rem) ? `≈ ${hmsText(rem)}` : '-';
+  const etaBits = [compactMethod(timing.remaining_method), usableText(timing.remaining_confidence) ? `conf. ${timing.remaining_confidence}` : '', Number.isFinite(Number(timing.remaining_sample_count)) ? `${timing.remaining_sample_count} samples` : ''].filter(x => x && x !== '-');
+  document.getElementById('tileRemainingSub').textContent = etaBits.join(' · ') || '-';
+  const liveIdle = act.live_motion_active === false;
+  const phase = String(liveIdle ? 'IDLE' : (act.phase || plan.mode || '-')).toUpperCase();
+  const phaseEl = document.getElementById('tilePhaseValue');
+  phaseEl.textContent = phase;
+  phaseEl.className = 't-value ' + (phase === 'ON' ? 'ok' : (phase === 'IDLE' || phase === '-' ? '' : 'brand'));
+  const bad = chopperMismatch(snap) || metadataMismatch(snap);
+  const invalid = bad && (sustainedSince.chopper !== undefined || sustainedSince.metadata !== undefined) && ((Date.now() - Math.min(sustainedSince.chopper ?? Infinity, sustainedSince.metadata ?? Infinity)) / 1000 >= 3.0);
+  const stage = usableText(act.control_section_label) || usableText(act.motion_stage) || '';
+  const phaseSub = document.getElementById('tilePhaseSub');
+  phaseSub.textContent = invalid ? `${stage ? stage + ' · ' : ''}data may be invalid` : ([stage, usableText(act.data_state).replace(/_/g, ' ')].filter(Boolean).join(' · ') || '-');
+  phaseSub.className = 't-sub' + (invalid ? ' danger' : '');
+  document.getElementById('tilePhase').className = 'tile' + (invalid ? ' danger' : '');
+  const p = pct(plan);
+  document.getElementById('heroPct').textContent = `${p.toFixed(0)} %`;
+  const bar = document.getElementById('bar');
+  bar.value = Number(p.toFixed(1));
+}
+function eventRoleClass(name) {
+  const n = String(name || '').toLowerCase();
+  if (/error|abort|fail|emergency|stop/.test(n)) return 'ev-danger';
+  if (/guard|warn|stale|timeout|mismatch/.test(n)) return 'ev-warning';
+  return '';
+}
+function initChrome() {
+  const consoleLink = document.getElementById('navConsole');
+  if (consoleLink) {
+    let url = '';
+    try {
+      const q = new URLSearchParams(window.location.search).get('console');
+      if (q) { url = q; localStorage.setItem('necst-progress-console-url', q); }
+      else url = localStorage.getItem('necst-progress-console-url') || '';
+    } catch (_) {}
+    consoleLink.href = url || `${window.location.protocol}//${window.location.hostname}:8092/`;
+    consoleLink.title = 'Operator console (set with ?console=URL; default port 8092)';
+  }
+  const menu = document.getElementById('layoutMenu');
+  if (menu) menu.addEventListener('wa-select', (event) => {
+    const id = event.detail?.item?.id;
+    if (id === 'layoutRowMinus' || id === 'layoutRowPlus') event.preventDefault();  // keep the menu open while tuning rows
+  });
+  const drawer = document.getElementById('terminalDrawer');
+  const open = document.getElementById('terminalOpen');
+  if (open && drawer) {
+    const stopBubble = (event) => { event.stopPropagation(); };
+    open.addEventListener('pointerdown', stopBubble);
+    open.addEventListener('mousedown', stopBubble);
+    open.addEventListener('click', () => { drawer.open = true; });
+  }
+  setInterval(tickClock, 500);
+}
+initChrome();
+
+function waVariantForRole(role) { return role === 'warning' || role === 'critical' ? (role === 'critical' ? 'danger' : 'warning') : (role === 'important' ? 'brand' : 'neutral'); }
+let lastFetchFailedAt = null;
 async function update() {
   try {
+    const fetchedAtMs = Date.now();
     const res = await fetch('/api/state?events=12', {cache:'no-store'});
     const s = await res.json();
+    lastFetchFailedAt = null;
+    const site = s.site || {};
+    const siteText = [`site: ${site.observatory || site.telescope || 'unknown'}`, site.observatory && site.telescope && site.observatory !== site.telescope ? `telescope: ${site.telescope}` : ''].filter(Boolean).join('  \u00b7  ');
+    const siteEl = document.getElementById('siteLabel');
+    if (siteEl && siteEl.textContent !== siteText) siteEl.textContent = siteText;
     const snap = s.snapshot || {};
     const obs = snap.observation || {};
     const life = snap.lifecycle || {};
     const plan = snap.plan || {};
     const activity = snap.activity || {};
-    const geom = snap.geometry || {};
-    const data = snap.data || {};
     const timing = snap.time || {};
     const finalState = ['finished','error','aborted'].includes(String(life.state || '').toLowerCase());
-    let msg = s.ok ? '' : '<span class=\"err\">Progress snapshot has errors or is missing.</span>';
+    if (Number.isFinite(Number(s.server_time_unix))) { serverClock.baseUnix = Number(s.server_time_unix); serverClock.fetchedAtMs = fetchedAtMs; tickClock(); }
+    let msg = s.ok ? '' : '<span class="err">Progress snapshot has errors or is missing.</span>';
     if (snap?.display?.idle_live_telemetry) {
-      msg += '<div class=\"notice\"><span class=\"muted\">No active observation.</span> Showing live antenna telemetry from ROS.</div>';
+      msg += '<div class="notice"><span class="muted">No active observation.</span> Showing live antenna telemetry from ROS.</div>';
     } else if (finalState) {
       const updated = typeof timing.updated_at_unix === 'number' ? new Date(timing.updated_at_unix*1000).toLocaleTimeString() : '-';
-      msg += `<div class=\"notice\"><span class=\"important\">This observation is ${esc(life.state)}.</span> Last update: ${esc(updated)}. Waiting for the next observation snapshot.</div>`;
+      msg += `<div class="notice"><span class="important">This observation is ${esc(life.state)}.</span> Last update: ${esc(updated)}. Waiting for the next observation snapshot.</div>`;
     }
     // Do not show tracking as a full-width banner.  Tracking is an observing
-    // position detail; show it in the Live Position card where the user can see
-    // whether it is required for the current section.
+    // position detail; it is shown in the Live Position card and the alert bar.
     document.getElementById('message').innerHTML = msg;
+    const fresh = dataFreshness(snap, s.server_time_unix, finalState, life.state);
     kv('observation', {...obs, state: life.state, record_label: shortRecordName(obs.record_name), target_label: displayTarget(snap), elapsed_sec: timing.elapsed_sec, remaining_sec: timing.estimated_remaining_sec, remaining_method_label: compactMethod(timing.remaining_method), remaining_confidence: timing.remaining_confidence, remaining_samples: timing.remaining_sample_count}, [['state','state'], ['type','type'], ['record','record_label'], ['obsfile','obs_file'], ['target','target_label'], ['elapsed','elapsed_sec'], ['remaining≈','remaining_sec'], ['ETA source','remaining_method_label'], ['ETA conf.','remaining_confidence'], ['ETA samples','remaining_samples']]);
-    document.querySelector('#observation div:nth-child(2)').innerHTML = `<span class=\"status ${stateClass(life.state)}\">${esc(life.state ?? '-')}</span>`;
+    document.querySelector('#observation div:nth-child(2)').innerHTML = `<span class="status ${stateClass(life.state)}">${esc(life.state ?? '-')}</span>`;
     const statusEvents = s.status_events || s.events || [];
     const psummary = observerPlanSummary(snap, s.plan || {}, statusEvents);
     kv('plan', psummary, [['progress','progress'], ['basis','basis'], ['current','current'], ['completed','completed'], ['remaining','remaining'], ['total','total'], ['mode','mode'], ['role (plan)','role'], ['target','target'], ['label','label']]);
-    document.getElementById('bar').style.width = pct(plan).toFixed(1) + '%';
     renderPlanView(snap, s.plan || {}, statusEvents, s.server_time_unix);
-    kvSmart('activity', activityRows(snap, s.server_time_unix));
-    kvSmart('position', positionRows(snap, psummary, s.server_time_unix));
+    const planSub = document.getElementById('planviewSub');
+    if (planSub) planSub.textContent = planViewMeta.sub || 'equal scale';
+    kvSmart('planinfo', planViewMeta.rows);
+
+    // Live position: big Az/El, then the remaining rows.  Tracking problems are red.
+    renderPositionBig(snap);
+    const posRows = positionRows(snap, psummary, s.server_time_unix)
+      .filter(r => r[0] !== 'Encoder Az/El' && r[0] !== 'Command Az/El')
+      .map(r => (String(r[0]).startsWith('Tracking') && r[2] === 'warning') ? [r[0], r[1], 'critical', ...(r.length >= 4 ? [r[3]] : [])] : r);
+    const liveMode = snap?.live?.spin_mode || 'file-only/no-ros';
+    const encAge = Number(snap?.antenna?.encoder_age_sec);
+    const srcText = `${liveMode === 'background-executor' ? 'ROS live' : liveMode}${Number.isFinite(encAge) ? ` · ${encAge.toFixed(2)} s` : ''}${fresh.stale ? ` · last ${fresh.age.toFixed(1)} s ago` : ''}`;
+    posRows.push(['Source', srcText, fresh.stale ? 'warning' : (liveMode === 'background-executor' ? '' : 'muted')]);
+    kvSmart('position', posRows);
+    renderPositionBadge(snap);
+
+    // Activity (chopper is shown with the spectrometer).
+    const actRows = activityRows(snap, s.server_time_unix);
+    kvSmart('activity', actRows.filter(r => r[0] !== 'chopper'));
+    const phaseText = String(activity.live_motion_active === false ? 'IDLE' : (activity.phase || plan.mode || '-')).toUpperCase();
+    setBadge('activityBadge', phaseText === 'IDLE' || phaseText === '-' ? 'neutral' : 'brand', phaseText === '-' ? '' : `● ${phaseText}`);
+
     kvSmart('geometry', geometryRows(snap));
-    kvSmart('queue', commandQueueRows(snap, s.server_time_unix));
-    kvSmart('spectrometer', spectrometerRows(snap, s.server_time_unix));
+
+    const qRows = commandQueueRows(snap, s.server_time_unix);
+    kvSmart('queue', qRows);
+    const q = snap?.antenna_command_queue || {};
+    if (!q || !Object.keys(q).length) setBadge('queueBadge', 'neutral', 'Not reported');
+    else if (q.guard_latched) setBadge('queueBadge', 'warning', '● Guard latched');
+    else if (q.active) setBadge('queueBadge', 'success', '● OK');
+    else setBadge('queueBadge', 'neutral', 'Inactive');
+
+    const spRows = spectrometerRows(snap, s.server_time_unix);
+    const cm = chopperMismatch(snap);
+    if (snap?.chopper && Object.keys(snap.chopper).length) {
+      const cr = chopperRow(snap, s.server_time_unix);
+      if (cm && sustained('chopper', true, 3.0)) { cr[1] = `${cr[1]} · expected ${cm.expected} during ${cm.phase}`; cr[2] = 'critical'; }
+      const warnAt = spRows.findIndex(r => r[0] === 'warning');
+      spRows.splice(warnAt >= 0 ? warnAt : spRows.length, 0, cr);
+    }
+    kvSmart('spectrometer', spRows);
+    const sp = snap?.spectrometer || {};
+    const missingBoards = Number(sp.missing_board_count);
+    if (!sp || !Object.keys(sp).length) setBadge('spectrometerBadge', 'neutral', 'Not reported');
+    else if (cm && sustained('chopper', true, 3.0)) setBadge('spectrometerBadge', 'danger', '● Chopper mismatch');
+    else if (metadataMismatch(snap) && sustained('metadata', true, 3.0)) setBadge('spectrometerBadge', 'danger', '● Phase mismatch');
+    else if (Number.isFinite(missingBoards) && missingBoards > 0) setBadge('spectrometerBadge', 'warning', `● ${missingBoards} missing`);
+    else if (sp.recorder_active && sp.saving_enabled) setBadge('spectrometerBadge', 'success', '● Recording');
+    else setBadge('spectrometerBadge', 'neutral', sp.acquiring ? 'Acquiring' : 'Idle');
+
     kvSmart('trace', systemTraceRows(snap, s.server_time_unix));
-    kvSmart('environment', environmentRows(snap));
+    const envRows = environmentRows(snap).filter(r => !(/wind$/.test(String(r[0])) && String(r[1]) === '-'));
+    const ntp = ntpRow(snap);
+    if (ntp) envRows.push(ntp);
+    kvSmart('environment', envRows);
     kv('paths', {snapshot: shortPathText(s.paths?.snapshot, 46), events: shortPathText(s.paths?.events, 46), plan: shortPathText(s.paths?.plan, 46)}, [['snapshot','snapshot'], ['events','events'], ['plan','plan']]);
-    const rows = (s.events || []).slice(-10).map(ev => {
-      const t = typeof ev.time_unix === 'number' ? new Date(ev.time_unix*1000).toLocaleTimeString() : String(ev.seq ?? '');
+    for (const el of document.querySelectorAll('#paths .v')) { const k = el.previousElementSibling?.textContent; el.title = s.paths?.[k] ?? el.title; }
+
+    const rows = (s.events || []).slice(-10).reverse().map(ev => {
+      const t = typeof ev.time_unix === 'number' ? new Date(ev.time_unix*1000).toLocaleTimeString([], {hour12: false}) : String(ev.seq ?? '');
       const name = String(ev.event ?? '').replace('integration_', 'int_').replace('plan_item_', 'item_');
       const detail = [ev.phase, ev.id ?? ev.obs_id, ev.line_index ?? ev.line_index0].filter(x => x !== undefined && x !== null && x !== '').join('/');
-      return `<tr><td title="${esc(ev.seq ?? '')}">${esc(t)}</td><td title="${esc(ev.event ?? '')}">${esc(name)}</td><td>${esc(detail)}</td></tr>`;
+      return `<tr><td title="${esc(ev.seq ?? '')}">${esc(t)}</td><td class="${eventRoleClass(ev.event)}" title="${esc(ev.event ?? '')}">${esc(name)}</td><td>${esc(detail)}</td></tr>`;
     }).join('');
     document.getElementById('events').innerHTML = `<table><thead><tr><th>time</th><th>event</th><th>detail</th></tr></thead><tbody>${rows || '<tr><td colspan="3">-</td></tr>'}</tbody></table>`;
     document.getElementById('terminal').textContent = s.rendered || '';
+
+    renderHero(snap, psummary, s, fresh, life.state, finalState);
+    const lst = lstDisplayText(snap);
+    document.getElementById('clockLst').textContent = lst === '-' ? '--:--:--' : lst;
+    renderTimeSource(snap);
+    renderFreshness(fresh, finalState, life.state);
+    renderAlerts(computeAlerts(snap, fresh, finalState));
   } catch (err) {
-    document.getElementById('message').innerHTML = `<span class=\"err\">${esc(err)}</span>`;
+    document.getElementById('message').innerHTML = `<span class="err">${esc(err)}</span>`;
+    setBadge('freshBadge', 'danger', 'Offline');
+    const box = document.getElementById('alerts');
+    box.setAttribute('variant', 'danger');
+    document.getElementById('alertTitle').textContent = '1 alert';
+    document.getElementById('alertList').innerHTML = `<span class="lv-danger">Cannot read /api/state — values on this page are old (${esc(err)})</span>`;
   }
 }
 update(); setInterval(update, refreshMs);
@@ -5770,6 +6387,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
             parsed = urlparse(self.path)
             query = parse_qs(parsed.query)
+            if static_files.send_static(self, parsed.path):
+                return
             if parsed.path in {"/", "/index.html"}:
                 _text_response(self, html_page(refresh_ms))
                 return

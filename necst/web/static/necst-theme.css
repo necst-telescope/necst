@@ -1,0 +1,215 @@
+/*
+ * NECST web GUI theme on top of Web Awesome (dark).
+ * Source of truth for the design: Figma "NECST — Console & Progress UI redesign", v4 frames.
+ * Load order: vendor/webawesome-3.16.0/styles/webawesome.css, then this file.
+ */
+
+:root,
+.wa-dark {
+  /* surfaces */
+  --necst-page: #111317;
+  --necst-surface: #1b1e23;
+  --necst-surface-2: #22262c;
+  --necst-field: #15171b;
+  --necst-border: #343941;
+
+  /* text */
+  --necst-text: #eef0f3;
+  --necst-text-quiet: #999fae;
+
+  /* status (quiet fill / loud text / border) */
+  --necst-brand: #0071ec;
+  --necst-brand-text: #8cc2ff;
+  --necst-brand-quiet: #122b4f;
+  --necst-success-text: #73db99;
+  --necst-success-quiet: #123826;
+  --necst-warning-text: #fac759;
+  --necst-warning-quiet: #42300d;
+  --necst-warning-border: #805e1a;
+  --necst-danger: #d5333c;
+  --necst-danger-text: #ff8c91;
+  --necst-danger-quiet: #4d1419;
+  --necst-danger-border: #8c2e36;
+
+  /* type scale (enlarged per user request, 2026-12-15) */
+  --necst-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --necst-fs-label: 13px; /* small labels, captions */
+  --necst-fs-body: 14px; /* key names, hints */
+  --necst-fs-value: 15px; /* values, inputs, buttons */
+  --necst-fs-title: 16px; /* card titles */
+  --necst-fs-stat: 28px; /* status tiles */
+  --necst-fs-big: 32px; /* hero numbers, encoder Az/El */
+
+  --necst-radius-card: 12px;
+  --necst-radius-control: 6px;
+
+  /* map Web Awesome tokens onto NECST palette */
+  --wa-font-family-body: var(--necst-font);
+  --wa-font-family-heading: var(--necst-font);
+  --wa-color-surface-default: var(--necst-surface);
+  --wa-color-surface-raised: var(--necst-surface-2);
+  --wa-color-surface-lowered: var(--necst-page);
+  --wa-color-surface-border: var(--necst-border);
+  --wa-color-text-normal: var(--necst-text);
+  --wa-color-text-quiet: var(--necst-text-quiet);
+  --wa-border-radius-m: var(--necst-radius-control);
+  --wa-border-radius-l: var(--necst-radius-card);
+}
+
+html,
+body {
+  background: var(--necst-page);
+  color: var(--necst-text);
+  font-family: var(--necst-font);
+  font-size: var(--necst-fs-body);
+}
+
+/* Status colour rules: red = stopped / safety, amber = attention but continuing. */
+.necst-card--danger {
+  --necst-card-border: var(--necst-danger-border);
+}
+.necst-card--warning {
+  --necst-card-border: var(--necst-warning-border);
+}
+.necst-text--danger {
+  color: var(--necst-danger-text);
+}
+.necst-text--warning {
+  color: var(--necst-warning-text);
+}
+.necst-text--quiet {
+  color: var(--necst-text-quiet);
+}
+
+/* ---------------------------------------------------------------------------
+ * Shared app bar (console + progress)
+ *   <header class="necst-appbar" data-accent="warning|brand|success|danger|neutral">
+ * The 3px top accent shows the action mode (console) or alert level (progress).
+ * ------------------------------------------------------------------------- */
+.necst-appbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--necst-surface) 82%, transparent);
+  -webkit-backdrop-filter: saturate(140%) blur(10px);
+  backdrop-filter: saturate(140%) blur(10px);
+  border-bottom: 1px solid var(--necst-border);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25), 0 8px 24px -16px rgba(0, 0, 0, 0.6);
+}
+.necst-appbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--necst-accent-line, transparent);
+}
+.necst-appbar[data-accent="warning"] { --necst-accent-line: var(--necst-warning-text); }
+.necst-appbar[data-accent="brand"] { --necst-accent-line: var(--necst-brand); }
+.necst-appbar[data-accent="success"] { --necst-accent-line: var(--necst-success-text); }
+.necst-appbar[data-accent="danger"] { --necst-accent-line: var(--necst-danger); }
+.necst-appbar[data-accent="neutral"] { --necst-accent-line: var(--necst-border); }
+
+.necst-appbar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-height: 60px;
+  padding: 9px 24px 8px;
+  max-width: 1640px;
+  margin: 0 auto;
+}
+.necst-appbar-spacer { flex: 1 1 16px; }
+
+/* brand: mark + name + site */
+.necst-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--necst-text);
+  text-decoration: none;
+}
+.necst-brand:hover { text-decoration: none; }
+.necst-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: linear-gradient(140deg, #2b8cff 0%, #0057c2 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 2px 8px -2px rgba(0, 113, 236, 0.6);
+}
+.necst-mark svg { width: 20px; height: 20px; display: block; }
+.necst-brand-text { display: grid; gap: 2px; line-height: 1.15; min-width: 0; }
+.necst-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; color: var(--necst-text); }
+.necst-title b { font-weight: 800; letter-spacing: 0.02em; color: var(--necst-brand-text); margin-right: 2px; }
+.necst-site {
+  font-size: var(--necst-fs-label);
+  font-weight: 500;
+  color: var(--necst-text-quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 420px;
+}
+
+/* segmented page switcher */
+.necst-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--necst-page);
+  border: 1px solid var(--necst-border);
+}
+.necst-seg > a,
+.necst-seg > span,
+.necst-seg > wa-button {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: var(--necst-fs-body);
+  font-weight: 600;
+  color: var(--necst-text-quiet);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.necst-seg > wa-button { padding: 0; --wa-form-control-height: 30px; }
+.necst-seg > wa-button::part(base) { color: var(--necst-text-quiet); font-weight: 600; font-size: var(--necst-fs-body); padding: 0 12px; }
+.necst-seg > a:hover,
+.necst-seg > wa-button:hover::part(base) { color: var(--necst-text); text-decoration: none; }
+.necst-seg > [aria-current="page"],
+.necst-seg > .active {
+  background: var(--necst-surface-2);
+  color: var(--necst-text);
+  box-shadow: inset 0 0 0 1px var(--necst-border), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* grouped "pill" containers (clocks, authority) */
+.necst-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 12px;
+  background: var(--necst-page);
+  border: 1px solid var(--necst-border);
+}
+.necst-pill.compact { padding: 4px 12px; }
+.necst-vsep { width: 1px; height: 28px; background: var(--necst-border); flex: none; }
+
+/* small vector icons inherit text colour */
+.necst-ico { width: 16px; height: 16px; flex: none; display: block; color: var(--necst-text-quiet); }
+
+@media (max-width: 1050px) {
+  .necst-appbar-inner { padding: 8px 14px; }
+  .necst-appbar-spacer { display: none; }
+  .necst-title { font-size: 19px; }
+  .necst-site { max-width: 260px; }
+}
