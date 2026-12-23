@@ -1,10 +1,12 @@
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from necst.procedures import AllanVariance
 from necst.procedures.observations import allan_variance
+from necst.procedures.observations.progress import ObservationProgressReporter
 
 
 class FakeCommander:
@@ -45,6 +47,7 @@ def make():
         obs._start = 1.8e9
         obs.com = FakeCommander()
         obs._sleep_with_abort = lambda sec: obs.com.sleep(sec)
+        obs._sleep_with_progress = lambda sec: obs.com.sleep(sec)
         return obs
 
     return _make
@@ -87,7 +90,7 @@ class TestSequence:
             if sec == 600:
                 raise KeyboardInterrupt
 
-        obs._sleep_with_abort = sleep
+        obs._sleep_with_progress = sleep
         with pytest.raises(KeyboardInterrupt):
             obs.run(**obs._kwargs)
         assert obs.com.named("chopper")[-1] == (("remove",), {"wait": False})
@@ -99,6 +102,35 @@ class TestSequence:
         assert kwargs["name"] == "allan_run.json"
         assert info["completed"] is False
         assert info["main_start_unix"] <= info["main_stop_unix"]
+
+
+class TestProgress:
+    def test_updated_during_integration(self, make, tmp_path, monkeypatch):
+        monkeypatch.setattr(allan_variance, "_PROGRESS_INTERVAL_SEC", 0.05)
+        obs = make(integ_time=0.4, settle=0.1, cal=0)
+        del obs._sleep_with_progress
+        obs.progress = ObservationProgressReporter(
+            observation_type="Allan", record_name="test", root=tmp_path
+        )
+        snapshots = []
+
+        def sleep(sec):
+            time.sleep(sec)
+            text = (tmp_path / "current_observation_progress.json").read_text()
+            snapshots.append(json.loads(text))
+
+        obs._sleep_with_abort = sleep
+        obs.run(**obs._kwargs)
+        snapshots = snapshots[2:]
+        assert len(snapshots) >= 4
+        for name in ("elapsed_sec", "estimated_remaining_sec"):
+            values = [x["time"][name] for x in snapshots]
+            assert values == sorted(values, reverse="remaining" in name)
+            assert len(set(values)) == len(values)
+        assert 0 < snapshots[0]["plan"]["percent"] < 100
+        assert 0 < snapshots[-1]["activity"]["integration_elapsed_sec"] <= 0.4
+        assert obs.progress.snapshot["plan"]["percent"] == pytest.approx(100)
+        assert obs.progress.snapshot["time"]["estimated_remaining_sec"] == 0
 
 
 class TestRecording:

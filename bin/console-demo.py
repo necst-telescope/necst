@@ -1461,7 +1461,10 @@ function actualOperationFromStatus(data) {
     };
   }
   const obsActive = sys === 'observing' || (!finalOrIdle && task.includes('observation')) || (!finalOrIdle && Boolean(progress.observation_running)) || (!finalOrIdle && processCategoryActive(data, 'observation'));
-  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (task.includes('rsky') || task.includes('skydip') || task.includes('allan'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
+  // The task may only say HOT or SKY, so use the type of the running observation too.
+  const calType = finalOrIdle ? '' : lowerText(data.operator_status?.observation?.type || '');
+  const calText = `${task} ${['rsky', 'skydip', 'allan'].includes(calType) ? calType : ''}`;
+  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (calText.includes('rsky') || calText.includes('skydip') || calText.includes('allan'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
   const explicitTrackingActive = task.includes('target tracking');
   const atTargetIdle = Boolean((data.mount_target_reached || data.mount_hold_at_target) && data.motion_live_active === false);
   const commandTargetReached = mountPendingReached(data || {}, {kind: 'mount', targetAz: data.command_az, targetEl: data.command_el});
@@ -1473,7 +1476,7 @@ function actualOperationFromStatus(data) {
     return {phase: 'running', kind: 'observation', label: 'OBSERVATION RUNNING', detail: 'Observation execution is confirmed by status/progress/launcher state.'};
   }
   if (calActive) {
-    const kind = task.includes('skydip') ? 'skydip' : (task.includes('rsky') ? 'rsky' : (task.includes('allan') ? 'allan' : 'calibration'));
+    const kind = calText.includes('skydip') ? 'skydip' : (calText.includes('rsky') ? 'rsky' : (calText.includes('allan') ? 'allan' : 'calibration'));
     const label = kind === 'skydip' ? 'SKYDIP RUNNING' : (kind === 'rsky' ? 'RSKY RUNNING' : (kind === 'allan' ? 'ALLAN RUNNING' : 'CALIBRATION RUNNING'));
     return {phase: 'running', kind, label, detail: 'Calibration execution is confirmed by status or launcher state.'};
   }
