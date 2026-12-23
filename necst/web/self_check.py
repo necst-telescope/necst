@@ -24,6 +24,7 @@ _EXPECTED_CAPABILITIES = (
     "observation_start",
     "rsky",
     "skydip",
+    "allan",
     "chopper_status",
     "chopper_move",
     "chopper_maintenance",

@@ -1333,6 +1333,72 @@ def run_rsky(
     return result
 
 
+def _nonnegative_float(value: Any, *, name: str) -> float:
+    number = _finite_float(value, name=name)
+    if number < 0:
+        raise OperatorActionError(f"{name} must not be negative")
+    return number
+
+
+def run_allan(
+    *,
+    load: Any = "hot",
+    time_min: Any = 60,
+    settle: Any = 30,
+    cal: Any = 10,
+    channel: Any = None,
+    obs_file: Any = None,
+    az: Any = None,
+    el: Any = None,
+    background: bool = True,
+    dry_run: bool = False,
+    stdout_path: Any = None,
+    stderr_path: Any = None,
+) -> OperatorActionResult:
+    """Run an Allan variance measurement through the existing launcher."""
+
+    load_name = str(load or "").strip().lower()
+    if load_name not in {"hot", "sky"}:
+        raise OperatorActionError("Allan load must be hot or sky")
+    minutes = _positive_float(time_min, name="Allan time")
+    settle_sec = _nonnegative_float(settle, name="Allan settle")
+    cal_sec = _nonnegative_float(cal, name="Allan cal")
+    ch = _positive_int_or_none(channel, name="Allan channel")
+    if ch is not None and ch & (ch - 1):
+        raise OperatorActionError("Allan channel must be power of 2")
+    obs_path = None
+    if obs_file not in (None, ""):
+        if ch is not None:
+            raise OperatorActionError("Allan channel cannot be combined with obs file")
+        obs_path = _validate_obs_path(obs_file, check_exists=True)
+    if (az in (None, "")) != (el in (None, "")):
+        raise OperatorActionError("Allan Az and El must be specified together")
+
+    argv = [sys.executable, str(_script_path("allan.py")), "--load", load_name]
+    argv.extend(["--time", f"{minutes:.10g}", "--settle", f"{settle_sec:.10g}"])
+    argv.extend(["--cal", f"{cal_sec:.10g}"])
+    if ch is not None:
+        argv.extend(["--channel", str(ch)])
+    if obs_path is not None:
+        argv.extend(["--obs", obs_path])
+    if az not in (None, ""):
+        # Use "=" since negative number can be mistaken for an option.
+        argv.append(f"--az={_finite_float(az, name='Allan Az'):.10g}")
+        argv.append(f"--el={_finite_float(el, name='Allan El'):.10g}")
+    result = _run_launcher_command(
+        "run_allan",
+        argv,
+        background=background,
+        dry_run=dry_run,
+        stdout_path=stdout_path,
+        stderr_path=stderr_path,
+    )
+    result.data.update(
+        {"load": load_name, "time_min": minutes, "channel": ch, "file": obs_path}
+    )
+    return result
+
+
 def _parse_tp_range(value: Any) -> list[int]:
     if value in (None, ""):
         return []

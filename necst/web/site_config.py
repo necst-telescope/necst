@@ -22,6 +22,7 @@ _DEFAULT_CAPABILITIES: Dict[str, bool] = {
     "observation_start": True,
     "rsky": True,
     "skydip": True,
+    "allan": True,
     "chopper_status": True,
     "chopper_move": True,
     "chopper_maintenance": True,

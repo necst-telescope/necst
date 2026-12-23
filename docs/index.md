@@ -8,6 +8,7 @@ maxdepth: 2
 ---
 
 Home <self>
+Allan variance <allan_variance_ja>
 Az unwrap state service <az_unwrap_state_service_ja>
 Operator Console entry and logs <operator_console_entry_and_logs_ja>
 Operator Console runbook <operator_console_runbook_ja>
