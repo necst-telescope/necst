@@ -325,7 +325,7 @@ def plot(record: Path, results: Dict[str, List[Curve]], path: Path) -> None:
             if len(curve.tau) == 0:
                 continue
             label = f"{curve.label}: $\\tau_A$ {curve.tau_a_text}"
-            ax.loglog(curve.tau, curve.avar, "o", c=f"C{i}", ms=4, label=label)
+            ax.loglog(curve.tau, curve.avar, "o-", ms=4, lw=1, c=f"C{i}", label=label)
         ax.set(xlabel="Integration time [s]", ylabel="Allan variance", title=name)
         ax.grid(True, which="major", alpha=0.4)
         ax.legend(fontsize=8)
