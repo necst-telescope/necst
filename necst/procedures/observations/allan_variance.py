@@ -22,6 +22,8 @@ MAIN_ID = "allan"
 # A NECSTDB table cannot hold rows of different lengths.
 _BINNING_SETTLE_SEC = 3.0
 
+_PROGRESS_INTERVAL_SEC = 2.0
+
 _POINTING_REFERENCE_PREFIXES = ("pointing_reference_beam", "point_reference_beam")
 
 
@@ -199,18 +201,31 @@ class AllanVariance(SpectralRecordingObservationMixin, Observation):
             id=id_,
             geometry=item["geometry"],
             integ_time_sec=duration,
+            integration_elapsed_sec=0.0,
         ):
             self.com.metadata("set", position=position, id=id_)
             if main:
                 self._run_info["main_start_unix"] = time.time()
             try:
-                self._sleep_with_abort(duration)
+                self._sleep_with_progress(duration)
             finally:
                 if main:
                     self._run_info["main_stop_unix"] = time.time()
                 self.com.metadata("set", position="", id=id_)
 
-    def _plan(self, load, integ_time, cal, geometry) -> list:
+    def _sleep_with_progress(self, duration: float) -> None:
+        """Wait, updating only the progress display."""
+        start = time.monotonic()
+        while True:
+            elapsed = time.monotonic() - start
+            self.progress.heartbeat(
+                activity={"integration_elapsed_sec": min(elapsed, duration)}
+            )
+            if elapsed >= duration:
+                return
+            self._sleep_with_abort(min(_PROGRESS_INTERVAL_SEC, duration - elapsed))
+
+    def _plan(self, load, integ_time, settle, cal, geometry) -> list:
         opposite = "sky" if load == "hot" else "hot"
         steps = [(load, MAIN_ID, integ_time, "main")]
         if cal > 0:
@@ -227,6 +242,7 @@ class AllanVariance(SpectralRecordingObservationMixin, Observation):
                 "obs_id": id_,
                 "drive_kind": "hold",
                 "integration_sec": float(sec),
+                "planned_duration_sec": float(sec) + (settle if id_ == MAIN_ID else 0),
                 "geometry": geometry,
             }
             for i, (position, id_, sec, role) in enumerate(steps)
@@ -244,7 +260,7 @@ class AllanVariance(SpectralRecordingObservationMixin, Observation):
             "az_deg": az,
             "el_deg": el,
         }
-        plan = self._plan(load, integ_time, cal, geometry)
+        plan = self._plan(load, integ_time, settle, cal, geometry)
         self.progress.set_plan(plan, observation_type=self.observation_type)
 
         try:
