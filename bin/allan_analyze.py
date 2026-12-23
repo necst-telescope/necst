@@ -14,6 +14,7 @@ Examples
 --------
 $ necst allan_analyze necst_allan_20261223_150000
 $ necst allan_analyze necst_allan_20261223_150000 --width 1 5
+$ necst allan_analyze necst_allan_20261223_150000 --select board3 board4
 $ necst allan_analyze necst_allan_20261223_150000 --rest-freq 115.2712 --width 10
 
 """
@@ -21,6 +22,7 @@ $ necst allan_analyze necst_allan_20261223_150000 --rest-freq 115.2712 --width 1
 import argparse
 import csv
 import json
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -181,16 +183,25 @@ def analyze(
         spectra = np.asarray(spectra, dtype=np.float64)
         n_ch = spectra.shape[1]
         mean = spectra.mean(axis=1, keepdims=True)
+        # Treat spectra without valid power, e.g. all zero, as missing data.
+        mean[~(np.isfinite(mean) & (mean > 0))] = np.nan
         total.append(mean)
         for label, n in widths.items():
             binned[label].append(rebin(spectra / mean, n).astype(np.float32))
 
     x = np.concatenate(total)
+    good = np.isfinite(x[:, 0])
+    if not good.all():
+        print(f"  {np.sum(~good)} of {len(x)} spectra have no valid power; not used")
+    if good.sum() < 2 * (MIN_PAIRS + 1):
+        raise ValueError("Too few valid spectra; check the input of this board")
+    x, index = x[good], index[good]
+    index = index - index[0]
     curves = [
         make_curve("total", fill_gaps(x / x.mean(), index), dt, n_ch * channel_hz)
     ]
     for label, n in widths.items():
-        x = np.concatenate(binned[label]).astype(np.float64)
+        x = np.concatenate(binned[label])[good].astype(np.float64)
         response = x.mean(axis=0)
         # Band edges with almost no response would dominate the average.
         use = response > 0.1 * np.median(response)
@@ -351,12 +362,23 @@ def write_csv(results: Dict[str, List[Curve]], path: Path) -> None:
                     )
 
 
+def is_selected(name: str, select: Optional[List[str]]) -> bool:
+    """Whether the name contains any of the words. ``board1`` excludes ``board10``."""
+    return not select or any(
+        re.search(
+            re.escape(word) + (r"(?!\d)" if word[-1:].isdigit() else ""), name, re.I
+        )
+        for word in select
+    )
+
+
 def analyze_record(
     record: Path,
     widths_kms: List[float],
     rest_freq_ghz: Optional[float] = None,
     bandwidth_mhz: Optional[float] = None,
     chunk_size: int = 500,
+    select: Optional[List[str]] = None,
 ) -> Dict[str, List[Curve]]:
     import necstdb
 
@@ -366,6 +388,7 @@ def analyze_record(
     streams = load_streams(record)
     db = necstdb.opendb(record)
     results = {}
+    skipped, excluded = [], []
     for table_name in db.list_tables():
         if "-data-spectral-" not in table_name:
             continue
@@ -374,6 +397,9 @@ def analyze_record(
         name = " ".join(
             filter(None, [suffix[len("data-spectral-") :], stream.get("name")])
         )
+        if not is_selected(name, select):
+            excluded.append(name)
+            continue
         print(name)
 
         table = db.open_table(table_name)
@@ -425,6 +451,11 @@ def analyze_record(
                 for i in range(section.start, section.stop, chunk_size)
             )
             curves = analyze(chunks, index, dt, channel_hz, widths)
+        except ValueError as e:
+            # Don't lose the results of other tables.
+            print(f"  skip: {e}")
+            skipped.append(name)
+            continue
         finally:
             table.close()
         for curve in curves:
@@ -435,8 +466,12 @@ def analyze_record(
                 f"variance / white noise at longest tau = {excess:.3g}"
             )
         results[name] = curves
+    if skipped:
+        print(f"Warning: not analyzed: {', '.join(skipped)}")
+    if excluded:
+        print(f"Not selected: {', '.join(excluded)}")
     if not results:
-        raise ValueError(f"No spectral data in {record}")
+        raise SystemExit(f"Nothing to analyze in {record}")
     return results
 
 
@@ -449,6 +484,13 @@ def main() -> None:
         nargs="+",
         default=[0, 1, 5],
         help="Velocity widths to average in km/s, 0 for 1 channel. (default: 0 1 5)",
+    )
+    p.add_argument(
+        "--select",
+        nargs="+",
+        metavar="NAME",
+        help="Analyze only boards or lines whose name contains any of these, "
+        "e.g. `board3 board4` or `J1_0`. (default: all)",
     )
     p.add_argument(
         "--rest-freq",
@@ -475,7 +517,9 @@ def main() -> None:
         p.error(f"{args.record} is not a directory")
 
     record = args.record.resolve()
-    results = analyze_record(record, args.width, args.rest_freq, args.bandwidth)
+    results = analyze_record(
+        record, args.width, args.rest_freq, args.bandwidth, select=args.select
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     stem = args.output / f"{record.name}_allan"
     plot(record, results, Path(f"{stem}.png"))
