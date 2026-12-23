@@ -66,6 +66,18 @@ HTML = r"""<!doctype html>
 <!-- All assets are served by this process under /static/.  The page makes no external network request (observatory machines may be offline). -->
 <link rel="stylesheet" href="/static/vendor/webawesome-3.16.0/styles/webawesome.css">
 <link rel="stylesheet" href="/static/necst-theme.css">
+<script>
+// Browsers refill form controls after reload or "back" by their order in the page, so
+// values can move to the wrong fields (e.g. a folder name into El) after an update.
+// Saved values are restored by id in setupFormPersistence() instead.
+{
+  const define = customElements.define;
+  customElements.define = function (name, element, options) {
+    if (element.prototype.formStateRestoreCallback) element.prototype.formStateRestoreCallback = function () {};
+    return define.call(this, name, element, options);
+  };
+}
+</script>
 <script type="module" src="/static/vendor/webawesome-3.16.0/webawesome.loader.js" data-webawesome="/static/vendor/webawesome-3.16.0"></script>
 <style>
 /* ---- console-specific styling on top of Web Awesome + necst-theme.css ---- */
@@ -834,7 +846,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                     <wa-option value="hot">HOT (instrument)</wa-option>
                     <wa-option value="sky">SKY (with atmosphere)</wa-option>
                   </wa-select>
-                  <wa-input id="allanTime" label="time [min]" type="number" min="0.1" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
+                  <wa-input id="allanTime" label="time [min]" type="number" min="0" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
                   <wa-select id="allanSave" label="Channels to save" value="full">
                     <wa-option value="full">Full band, binned</wa-option>
                     <wa-option value="obs">Velocity ranges in obs file</wa-option>
