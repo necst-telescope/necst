@@ -626,9 +626,7 @@ class LiveTelemetryCache:
             if self.chopper_status:
                 payload["chopper_status"] = dict(self.chopper_status)
             if self.antenna_remote_status:
-                payload["antenna_remote_status"] = dict(
-                    self.antenna_remote_status
-                )
+                payload["antenna_remote_status"] = dict(self.antenna_remote_status)
             if self.spectrometer_status:
                 payload["spectrometer_status"] = dict(self.spectrometer_status)
             if self.weather:

@@ -241,9 +241,7 @@ class OperatorConsoleState:
     last_launcher_failure: JsonDict = field(default_factory=dict)
     # Serialize LOCAL/REMOTE changes against authority acquire/release while
     # allowing status reads and safety actions to proceed during ROS waits.
-    antenna_remote_action_lock: threading.RLock = field(
-        default_factory=threading.RLock
-    )
+    antenna_remote_action_lock: threading.RLock = field(default_factory=threading.RLock)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     def add_log(
@@ -2394,10 +2392,14 @@ def _dispatch_antenna_remote_action(
         _sync_authority_state(state)
         allowed, reason = _authority_allows(state, session_id)
         if not allowed:
-            return False, reason, {
-                "action": "set_antenna_remote",
-                "remote": params.get("remote"),
-            }
+            return (
+                False,
+                reason,
+                {
+                    "action": "set_antenna_remote",
+                    "remote": params.get("remote"),
+                },
+            )
 
         validate_site_capability(
             state, "antenna_remote_switch", action_label="antenna Remote switch"

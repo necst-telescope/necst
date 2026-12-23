@@ -33,9 +33,7 @@ class AntennaEncoderController(DeviceNode):
         self._axis_encoders = None
         self._encoder_read_pool = None
         if all(axis in configured_devices for axis in ("az", "el")):
-            axis_encoders = {
-                axis: configured_devices[axis] for axis in ("az", "el")
-            }
+            axis_encoders = {axis: configured_devices[axis] for axis in ("az", "el")}
             ports = {
                 axis: getattr(getattr(device, "Config", None), "port", None)
                 for axis, device in axis_encoders.items()

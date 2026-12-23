@@ -52,7 +52,9 @@ class AntennaMotor(DeviceNode):
             data=json.dumps(
                 {
                     "remote": remote,
-                    "state": "remote_on_requested" if remote else "remote_off_requested",
+                    "state": (
+                        "remote_on_requested" if remote else "remote_off_requested"
+                    ),
                     "physical_state_confirmed": False,
                     "time_unix": time.time(),
                 },

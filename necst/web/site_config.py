@@ -244,8 +244,7 @@ def _capabilities_from_config(
     # A console capability override may disable this action, but may not enable
     # it when the device config does not explicitly opt in.
     caps["antenna_remote_switch"] = bool(
-        remote_switch_enabled
-        and bool(custom_caps.get("antenna_remote_switch", True))
+        remote_switch_enabled and bool(custom_caps.get("antenna_remote_switch", True))
     )
     return caps
 
