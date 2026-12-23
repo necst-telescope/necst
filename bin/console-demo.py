@@ -691,7 +691,8 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
           <wa-tab slot="nav" panel="mountPanel">Mount</wa-tab>
           <wa-tab slot="nav" panel="targetPanel">Tracking</wa-tab>
           <wa-tab slot="nav" panel="chopperPanel">Chopper</wa-tab>
-          <wa-tab slot="nav" panel="calPanel">RSky / SkyDip / Allan</wa-tab>
+          <wa-tab slot="nav" panel="calPanel">RSky / SkyDip</wa-tab>
+          <wa-tab slot="nav" panel="allanPanel">Allan</wa-tab>
 
           <wa-tab-panel id="mountPanelTab" name="mountPanel">
             <div id="mountPanel">
@@ -791,7 +792,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
 
           <wa-tab-panel id="calPanelTab" name="calPanel">
             <div id="calPanel">
-              <div class="notice" id="calStatusNotice">RSky / SkyDip / Allan running state is also shown in the header Active badge.</div>
+              <div class="notice" id="calStatusNotice">RSky / SkyDip running state is also shown in the header Active badge.</div>
               <div class="subgrid">
                 <div class="subcard" id="rskyCard">
                   <h3>RSky</h3>
@@ -818,37 +819,47 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                   </wa-details>
                   <wa-button id="runSkydip" variant="brand" appearance="accent">Run SkyDip</wa-button>
                 </div>
-                <div class="subcard" id="allanCard">
-                  <h3>Allan variance</h3>
-                  <div class="stack">
-                    <wa-select id="allanLoad" label="Load" value="hot" title="What to look at without interruption. HOT shows the stability of the instrument; SKY includes the atmosphere.">
-                      <wa-option value="hot">HOT (instrument)</wa-option>
-                      <wa-option value="sky">SKY (with atmosphere)</wa-option>
-                    </wa-select>
-                    <wa-input id="allanTime" label="time [min]" type="number" min="0.1" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
-                    <wa-select id="allanSave" label="Channels to save" value="full">
-                      <wa-option value="full">Full band, binned</wa-option>
-                      <wa-option value="obs">Velocity ranges in obs file</wa-option>
-                    </wa-select>
-                    <wa-input value="" id="allanCh" label="channel" placeholder="empty = 1024" inputmode="numeric" title="Power of 2."></wa-input>
-                    <div id="allanObsBlock" hidden>
-                      <wa-input value="" id="allanObs" label="Obs file (NECST side)" placeholder="/root/obs/orion.obs" title="Only the recording setup and target velocity reference are used. The antenna does not track the target."></wa-input>
-                      <wa-button id="allanUseObs" variant="neutral" appearance="plain" size="small">Use file selected in Observation</wa-button>
-                    </div>
-                  </div>
-                  <wa-details summary="Advanced" style="margin:10px 0">
-                    <div class="stack">
-                      <wa-input id="allanSettle" label="settle [s]" type="number" min="0" step="5" value="30" inputmode="decimal" title="Wait time before the continuous section."></wa-input>
-                      <wa-input id="allanCal" label="cal [s]" type="number" min="0" step="5" value="10" inputmode="decimal" title="Calibration with the opposite load, before and after. 0 to skip."></wa-input>
-                      <wa-input value="" id="allanAz" label="Az [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
-                      <wa-input value="" id="allanEl" label="El [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
-                    </div>
-                  </wa-details>
-                  <div class="notice bad" id="allanError" hidden></div>
-                  <wa-button id="runAllan" variant="brand" appearance="accent">Run Allan</wa-button>
-                </div>
               </div>
-              <p class="hint-text" style="margin:12px 0 0">RSky / SkyDip / Allan need authority, like other start actions.</p>
+              <p class="hint-text" style="margin:12px 0 0">RSky / SkyDip need authority, like other start actions.</p>
+            </div>
+          </wa-tab-panel>
+
+          <wa-tab-panel id="allanPanelTab" name="allanPanel">
+            <div id="allanPanel">
+              <div class="notice" id="allanStatusNotice">Allan running state is also shown in the header Active badge.</div>
+              <div class="subcard" id="allanCard">
+                <h3>Allan variance</h3>
+                <div class="subgrid">
+                  <wa-select id="allanLoad" label="Load" value="hot" title="What to look at without interruption. HOT shows the stability of the instrument; SKY includes the atmosphere.">
+                    <wa-option value="hot">HOT (instrument)</wa-option>
+                    <wa-option value="sky">SKY (with atmosphere)</wa-option>
+                  </wa-select>
+                  <wa-input id="allanTime" label="time [min]" type="number" min="0.1" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
+                  <wa-select id="allanSave" label="Channels to save" value="full">
+                    <wa-option value="full">Full band, binned</wa-option>
+                    <wa-option value="obs">Velocity ranges in obs file</wa-option>
+                  </wa-select>
+                  <wa-input value="" id="allanCh" label="channel" placeholder="empty = 1024" inputmode="numeric" title="Power of 2."></wa-input>
+                </div>
+                <div id="allanObsBlock" style="margin-top:12px" hidden>
+                  <wa-input value="" id="allanObs" label="Obs file (NECST side)" placeholder="/root/obs/orion.obs" title="Only the recording setup and target velocity reference are used. The antenna does not track the target."></wa-input>
+                  <div class="actions" style="margin-top:8px">
+                    <wa-button id="allanBrowseObs" variant="neutral" appearance="filled-outlined" type="button" title="Choose a file on the NECST side. The file selected in Observation is not changed.">Browse...</wa-button>
+                    <wa-button id="allanUseObs" variant="neutral" appearance="plain" type="button">Use file selected in Observation</wa-button>
+                  </div>
+                </div>
+                <wa-details summary="Advanced" style="margin:12px 0">
+                  <div class="subgrid">
+                    <wa-input id="allanSettle" label="settle [s]" type="number" min="0" step="5" value="30" inputmode="decimal" title="Wait time before the continuous section."></wa-input>
+                    <wa-input id="allanCal" label="cal [s]" type="number" min="0" step="5" value="10" inputmode="decimal" title="Calibration with the opposite load, before and after. 0 to skip."></wa-input>
+                    <wa-input value="" id="allanAz" label="Az [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                    <wa-input value="" id="allanEl" label="El [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                  </div>
+                </wa-details>
+                <div class="notice bad" id="allanError" hidden></div>
+                <wa-button id="runAllan" variant="brand" appearance="accent">Run Allan</wa-button>
+              </div>
+              <p class="hint-text" style="margin:12px 0 0">Allan needs authority, like other start actions.</p>
             </div>
           </wa-tab-panel>
         </wa-tab-group>
@@ -1868,7 +1879,7 @@ function applyOperationUi(op) {
   setButtonBusyClass('runAllan', op.kind === 'allan' ? op.phase : 'ready');
   enforceOperationLocks();
 }
-const ALLAN_FIELDS = ['allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanUseObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl'];
+const ALLAN_FIELDS = ['allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanBrowseObs', 'allanUseObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl'];
 function enforceOperationLocks() {
   const op = state.currentOperation || {phase: 'ready', kind: 'idle'};
   const locked = operationLocksActive(op);
@@ -2765,11 +2776,16 @@ async function previewServerObsFile(path) {
   }
 }
 
-function openObsChooser() {
+// The chooser is shared: Observation (default) or the obs file field of Allan.
+function openObsChooser(target = 'observation') {
   const modal = qs('obsChooserModal');
   if (!modal) return;
+  state.obsChooserTarget = target;
+  const chosen = qs(target === 'allan' ? 'allanObs' : 'obsPath').value.trim();
+  state.selectedObsPath = /\.(obs|toml)$/i.test(chosen) ? chosen : '';
+  qs('useSelectedObs').disabled = !state.selectedObsPath;
   modal.open = true;
-  const current = qs('obsPath').value.trim() || qs('serverObsDir').value.trim() || (qs('serverObsRoot') ? qs('serverObsRoot').value : '');
+  const current = chosen || qs('serverObsDir').value.trim() || (qs('serverObsRoot') ? qs('serverObsRoot').value : '');
   if (current) {
     const dir = current.match(/\.(obs|toml)$/i) ? dirnameOf(current) : current;
     browseServerObs(dir);
@@ -2777,6 +2793,16 @@ function openObsChooser() {
     loadServerObsRoots();
   }
   setTimeout(() => { try { qs('serverObsDir').focus(); } catch (_) {} }, 0);
+}
+async function applyChosenObs(path) {
+  if (state.obsChooserTarget === 'allan') {
+    qs('allanObs').value = path;
+    saveFormField('allanObs');
+    showAllanError('');
+  } else {
+    await previewServerObsFile(path);
+  }
+  closeObsChooser();
 }
 function closeObsChooser() {
   const modal = qs('obsChooserModal');
@@ -2958,12 +2984,10 @@ function renderStatus(data) {
   updateAntennaRemoteStatus((data.live_telemetry || {}).antenna_remote_status || {});
   updateObservationOutputBox(data);
   qs('stopTracking').disabled = data.manual_state !== 'tracking';
-  if (['rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind)) {
-    qs('calStatusNotice').textContent = operation.label + ': ' + operation.detail;
-    qs('calStatusNotice').className = 'notice ' + (operation.phase === 'attention' ? 'bad' : 'warn');
-  } else {
-    qs('calStatusNotice').textContent = `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
-    qs('calStatusNotice').className = 'notice';
+  const calRunning = ['rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind);
+  for (const id of ['calStatusNotice', 'allanStatusNotice']) {
+    qs(id).textContent = calRunning ? `${operation.label}: ${operation.detail}` : `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
+    qs(id).className = calRunning ? `notice ${operation.phase === 'attention' ? 'bad' : 'warn'}` : 'notice';
   }
   renderRuntime(data);
   applyCapabilities(data);
@@ -3239,7 +3263,8 @@ qs('obsFile').addEventListener('change', async (ev) => {
   updatePreviewInfo();
   setNotice(qs('obsValidation'), 'warn', 'Local preview loaded for visual comparison only. Start still uses the NECST-side computed run path.');
 });
-qs('openObsChooser').addEventListener('click', openObsChooser);
+qs('openObsChooser').addEventListener('click', () => openObsChooser());
+qs('allanBrowseObs').addEventListener('click', () => openObsChooser('allan'));
 qs('closeObsChooser').addEventListener('click', closeObsChooser);
 // Backdrop click and Escape are handled by <wa-dialog light-dismiss>.
 qs('previewCurrentObs').addEventListener('click', async () => {
@@ -3248,8 +3273,7 @@ qs('previewCurrentObs').addEventListener('click', async () => {
 });
 qs('useSelectedObs').addEventListener('click', async () => {
   if (!state.selectedObsPath) return;
-  await previewServerObsFile(state.selectedObsPath);
-  closeObsChooser();
+  await applyChosenObs(state.selectedObsPath);
 });
 qs('serverObsRoot').addEventListener('change', async () => {
   qs('serverObsDir').value = qs('serverObsRoot').value;
@@ -3287,8 +3311,7 @@ qs('serverObsFiles').addEventListener('click', async (ev) => {
     state.selectedObsPath = path;
     const useButton = qs('useSelectedObs');
     if (useButton) useButton.disabled = false;
-    await previewServerObsFile(path);
-    closeObsChooser();
+    await applyChosenObs(path);
   }
 });
 qs('serverObsFiles').addEventListener('keydown', async (ev) => {

@@ -20,7 +20,7 @@ necst allan --load sky -t 30 --az 180 --el 60
 | `--cal` | 10 | 前後の較正(反対側の負荷)の積分時間 [秒]。0 で省略 |
 | `--az`, `--el` | 現在位置 | 向ける方向 [度]。両方を指定する |
 
-Operator Console では `RSky / SkyDip / Allan` タブから実行できる。
+Operator Console では `Allan` タブから実行できる。速度域だけを保存するときは、`Browse...` で NECST 側の `.obs` を選べる。
 
 - 連続区間ではチョッパーもアンテナの指令も動かさず、0.1秒ごとのスペクトルをすべて保存する。
 - 引数と連続区間の時刻は、記録内の `allan_run.json` に残る。
