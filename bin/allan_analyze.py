@@ -20,7 +20,6 @@ $ necst allan_analyze necst_allan_20261223_150000 --rest-freq 115.2712 --width 1
 """
 
 import argparse
-import csv
 import json
 import re
 import tomllib
@@ -325,41 +324,15 @@ def plot(record: Path, results: Dict[str, List[Curve]], path: Path) -> None:
         for i, curve in enumerate(curves):
             if len(curve.tau) == 0:
                 continue
-            color = f"C{i}"
             label = f"{curve.label}: $\\tau_A$ {curve.tau_a_text}"
-            ax.loglog(curve.tau, curve.avar, "o", c=color, ms=4, label=label)
-            ax.loglog(curve.tau, curve.white, "--", c=color, lw=1)
-            if curve.fit is not None:
-                a, b, gamma = curve.fit
-                ax.loglog(
-                    curve.tau, a / curve.tau + b * curve.tau**gamma, c=color, lw=1
-                )
-            if not curve.limit and curve.tau_a > 0:
-                ax.axvline(curve.tau_a, c=color, lw=0.8, ls=":")
+            ax.loglog(curve.tau, curve.avar, "o", c=f"C{i}", ms=4, label=label)
         ax.set(xlabel="Integration time [s]", ylabel="Allan variance", title=name)
         ax.grid(True, which="major", alpha=0.4)
         ax.legend(fontsize=8)
-    fig.suptitle(f"{record.name}\nsolid: fit, dashed: white noise 1/(B$\\tau$)")
+    fig.suptitle(record.name)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
-
-
-def write_csv(results: Dict[str, List[Curve]], path: Path) -> None:
-    with path.open("w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(
-            ["table", "series", "bandwidth_hz", "tau_sec", "avar", "white", "n_pairs"]
-            + ["tau_a_sec", "tau_a_limit"]
-        )
-        for name, curves in results.items():
-            for c in curves:
-                for row in zip(c.tau, c.avar, c.white, c.n_pairs):
-                    tau, avar, white, n = row
-                    writer.writerow(
-                        [name, c.label, c.bandwidth_hz, tau, avar, white, n]
-                        + [c.tau_a, c.limit]
-                    )
 
 
 def display_name(table: str, line: Optional[str]) -> str:
@@ -517,7 +490,7 @@ def main() -> None:
         "--output",
         type=Path,
         default=Path("."),
-        help="Directory to save the figure and CSV. (default: current directory)",
+        help="Directory to save the figure. (default: current directory)",
     )
     args = p.parse_args()
     if any(not (0 <= w < np.inf) for w in args.width):
@@ -532,8 +505,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     stem = args.output / f"{record.name}_allan"
     plot(record, results, Path(f"{stem}.png"))
-    write_csv(results, Path(f"{stem}.csv"))
-    print(f"Saved {stem}.png and {stem}.csv")
+    print(f"Saved {stem}.png")
 
 
 if __name__ == "__main__":
