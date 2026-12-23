@@ -6248,8 +6248,8 @@ function renderHero(snap, psummary, s, fresh, lifeState, finalState) {
   const integrated = String(obs.type || '').toLowerCase() === 'allan' ? integrationText(snap) : '';
   if (integrated) {
     document.getElementById('tileLinesLabel').textContent = 'Integrated';
-    document.getElementById('tileLinesValue').textContent = integrated;
-    document.getElementById('tileLinesSub').textContent = `step ${psummary.schedule_step}`;
+    document.getElementById('tileLinesValue').textContent = mmss(act.integration_elapsed_sec);
+    document.getElementById('tileLinesSub').textContent = `of ${mmss(act.integ_time_sec)} \u00b7 step ${psummary.schedule_step}`;
   }
   document.getElementById('tileElapsedValue').textContent = hmsText(timing.elapsed_sec);
   const elapsedSub = document.getElementById('tileElapsedSub');
