@@ -34,7 +34,7 @@ C_KMS = 299792.458
 RUN_INFO_NAME = "allan_run.json"
 SNAPSHOT_NAME = "spectral_recording_snapshot.toml"
 MIN_PAIRS = 8
-MIN_COVERAGE = 0.99
+MIN_COVERAGE = 0.95
 MIN_BINS = 4
 
 
