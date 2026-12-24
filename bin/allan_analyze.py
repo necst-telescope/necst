@@ -10,6 +10,9 @@ Two kinds of variance are calculated for every spectral table:
 
 Both are normalized by the time average, so white noise gives 1 / (B tau).
 
+Spectra broken in the transfer from the spectrometer (different from both the
+previous and the next one by a factor of 2 or more) aren't used.
+
 Examples
 --------
 $ necst allan_analyze necst_allan_20261223_150000
@@ -165,6 +168,50 @@ def fill_gaps(x: np.ndarray, index: np.ndarray) -> np.ndarray:
 def rebin(x: np.ndarray, n: int) -> np.ndarray:
     n_bin = x.shape[1] // n
     return x[:, : n_bin * n].reshape(len(x), n_bin, n).mean(axis=2)
+
+
+def drop_broken(chunks, first_row: int = 0, ratio: float = 2.0, min_ch: int = 5):
+    """Replace spectra broken in transfer with NaN, so they count as missing.
+
+    XFFTS may record a spectrum which restarts from channel 0 halfway, without
+    any error. A spectrum is regarded as broken if ``min_ch`` or more channels
+    differ by ``ratio`` or more from both the previous and the next spectrum.
+    Two broken spectra in a row, the first and the last one aren't detected.
+    """
+    broken = []
+
+    def clean(current, before, after, start):
+        x = np.concatenate([before, current, after])
+        middle = x[1:-1]
+        differ = middle > 0  # Zeros are handled by ``analyze``.
+        for other in (x[:-2], x[2:]):
+            differ &= (other > 0) & (
+                (middle > ratio * other) | (middle * ratio < other)
+            )
+        (rows,) = np.nonzero(differ.sum(axis=1) >= min_ch)
+        broken.extend(int(row) + start for row in rows)
+        result = current.copy()
+        result[rows] = np.nan
+        return result
+
+    current = before = None
+    start = first_row
+    for chunk in chunks:
+        chunk = np.asarray(chunk, dtype=np.float64)
+        if current is not None:
+            yield clean(current, before, chunk[:1], start)
+            start += len(current)
+            before = current[-1:]
+        else:
+            # Comparing with itself never detects anything.
+            before = chunk[:1]
+        current = chunk
+    if current is not None:
+        yield clean(current, before, current[-1:], start)
+    if broken:
+        more = ", ..." if len(broken) > 10 else ""
+        rows = ", ".join(map(str, broken[:10])) + more
+        print(f"  {len(broken)} broken spectra (row {rows}); not used")
 
 
 def analyze(
@@ -433,7 +480,9 @@ def analyze_record(
                 ]
                 for i in range(section.start, section.stop, chunk_size)
             )
-            curves = analyze(chunks, index, dt, channel_hz, widths)
+            curves = analyze(
+                drop_broken(chunks, section.start), index, dt, channel_hz, widths
+            )
         except ValueError as e:
             # Don't lose the results of other tables.
             print(f"  skip: {e}")
