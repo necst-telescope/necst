@@ -93,7 +93,7 @@ live modeへ進む前に、少なくとも次を確認する。
 python3 bin/console.py --open
 ```
 
-`--action-mode` の既定値は `live` である。live modeでは、mount move / chopper / target tracking / Start observation / RSky / SkyDip などのwrite系操作が有効になる。
+`--action-mode` の既定値は `live` である。live modeでは、mount move / chopper / target tracking / Start observation / RSky / SkyDip / Allan などのwrite系操作が有効になる。
 
 `--site-config` を省略した場合は、実機環境の `necst.config` / neclib config の解決結果を使う。解決できない場合、mount moveはserver側で拒否される。
 
@@ -179,7 +179,7 @@ browser session authority:
   保持Commanderが外部要因でprivilegeを失った場合は、
   staleなbrowser gateを自動的に解除する。
 
-Start / RSky / SkyDip:
+Start / RSky / SkyDip / Allan:
   HTTP requestを観測終了までブロックしない。
   launcher subprocessとして起動し、PID・stdout/stderr・return codeを記録する。
   これらは別processでprivilegeを取得するため、consoleがAcquire authority済みなら、
@@ -204,7 +204,7 @@ console shutdown:
 5. Mount move dry-run
 6. 必要ならAcquire authority
    - mount move / chopper / target tracking start を連続して行う場合は有効。
-   - Start observation / RSky / SkyDip では、launcher起動直前にconsole側authorityを解放するため、
+   - Start observation / RSky / SkyDip / Allan では、launcher起動直前にconsole側authorityを解放するため、
      観測launcherの実行時間短縮にはならない。
 7. live操作へ進む
 ```
@@ -213,7 +213,7 @@ console shutdown:
 
 ## 8. operator log / launcher log の確認
 
-console は操作結果を `operator_console.jsonl` に永続記録します。観測launcher / RSky / SkyDip をconsoleから起動した場合は、launcher の stdout/stderr も `launcher_logs/` 以下に保存します。
+console は操作結果を `operator_console.jsonl` に永続記録します。観測launcher / RSky / SkyDip / Allan をconsoleから起動した場合は、launcher の stdout/stderr も `launcher_logs/` 以下に保存します。
 
 GUIでは Runtime status の `Log browser` から次を確認できます。
 

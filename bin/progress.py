@@ -2865,6 +2865,21 @@ def summarize_display_plan(
         current_unit_label = compact_value(current_plan.get("mode") or "-")
         completed_units, remaining_units, total_units = done, rem, total_n
 
+    if obs_type == "allan":
+        activity = (
+            snap.get("activity") if isinstance(snap.get("activity"), Mapping) else {}
+        )
+        done_sec = _finite_float(activity.get("integration_elapsed_sec"))
+        total_sec = _finite_float(activity.get("integ_time_sec"))
+        display_kind = "Allan"
+        basis = "schedule item"
+        progress_label = f"Allan {schedule_step}"
+        if done_sec is not None and total_sec is not None:
+            progress_label += (
+                f" {fmt_seconds_short(done_sec)}/{fmt_seconds_short(total_sec)}"
+            )
+        current_unit_label = compact_value(current_plan.get("mode") or "-")
+
     return {
         "display_kind": display_kind,
         "basis": basis,
@@ -2969,7 +2984,7 @@ def compact_value(value: Any) -> str:
 
 def compact_record_name(value: Any, *, max_len: int = 24) -> str:
     text = str(value or "-")
-    for prefix in ("necst_otf_", "necst_rsky_", "necst_skydip_", "necst_"):
+    for prefix in ("necst_otf_", "necst_rsky_", "necst_skydip_", "necst_allan_", "necst_"):
         if text.startswith(prefix) and len(text) > max_len:
             text = text[len(prefix) :]
             break
@@ -3172,7 +3187,9 @@ def render(
             percent = 100.0 * (index0_end + 1) / total
         else:
             index_label = f"{index0 + 1}/{total}"
-            percent = 100.0 * (index0 + 1) / total
+            # Observations with known duration provide the percentage of time.
+            if percent is None:
+                percent = 100.0 * (index0 + 1) / total
     elif total:
         index_label = f"-/{total}"
 
@@ -4515,7 +4532,7 @@ function val(v, label='', key='') {
 }
 function shortRecordName(v, maxLen=26) {
   let s = String(v ?? '-');
-  for (const p of ['necst_otf_', 'necst_rsky_', 'necst_skydip_', 'necst_']) {
+  for (const p of ['necst_otf_', 'necst_rsky_', 'necst_skydip_', 'necst_allan_', 'necst_']) {
     if (s.startsWith(p) && s.length > maxLen) { s = s.slice(p.length); break; }
   }
   if (s.length <= maxLen) return s;
@@ -4531,6 +4548,7 @@ function compactMethod(v, maxLen=28) {
     event_history_inter_item_gap: 'gap',
     event_history_item_key: 'item',
     event_history: 'hist',
+    planned_duration: 'planned time',
     scan_block: 'block'
   };
   s = s.split('+').map(p => map[p.trim()] || p.trim()).join('+');
@@ -4668,11 +4686,12 @@ function kv(id, obj, keys) {
 }
 function stateClass(s) { return ['running','finished','error','aborted','cleanup'].includes(String(s||'').toLowerCase()) ? String(s).toLowerCase() : ''; }
 function pct(plan) {
+  // Observations with known duration provide the percentage of time.
+  if (Number.isFinite(plan?.percent)) return Math.max(0, Math.min(100, plan.percent));
   if (Number.isInteger(plan?.index0) && Number.isInteger(plan?.total) && plan.total > 0) {
     const end = Number.isInteger(plan?.index0_end) && plan.index0_end >= plan.index0 ? plan.index0_end : plan.index0;
     return Math.max(0, Math.min(100, 100*(end+1)/plan.total));
   }
-  if (typeof plan?.percent === 'number') return Math.max(0, Math.min(100, plan.percent));
   return 0;
 }
 function pair(v) { if (!Array.isArray(v) || v.length < 2) return null; const x=Number(v[0]), y=Number(v[1]); return Number.isFinite(x)&&Number.isFinite(y) ? [x,y] : null; }
@@ -5327,6 +5346,11 @@ function renderPlanView(snapshot, plan, events, serverTimeUnix=null) {
   const plot = document.getElementById('plotview');
   if (!plot) return;
   planViewMeta = {sub: '', rows: []};
+  if (obsType === 'allan') {
+    plot.innerHTML = renderTimelineSvg(snapshot, items, events);
+    schedulePlanPlotResize();
+    return;
+  }
   if (kinds.has('skydip_elevation') || obsType.includes('sky')) {
     plot.innerHTML = renderSkydipSvg(snapshot, items, events);
     schedulePlanPlotResize();
@@ -5593,6 +5617,11 @@ function observerPlanSummary(snapshot, plan, events) {
   if (ls.total) {
     progress = `OTF line ${ls.currentNo ?? '-'}/${ls.total}`;
     basis = 'ON scan line'; completed = ls.done; remaining = ls.remaining; total = ls.total; current = 'scan line';
+  } else if (obsType === 'allan') {
+    const c = pointCounts(flattenItems(plan).map(item => ({status: statusFor(item, snapshot, events)})));
+    const text = integrationText(snapshot);
+    progress = `Allan ${scheduleStep(p)}${text ? ` ${text}` : ''}`;
+    completed = c.done; remaining = c.remaining; total = c.total;
   } else if (obsType.includes('sky')) {
     const sky = skydipRowsFrom(snapshot, flattenItems(plan), events);
     const c = pointCounts(sky);
@@ -5939,6 +5968,42 @@ function skydipRowsFrom(snapshot, items, events) {
   }
   return rows;
 }
+function mmss(sec) {
+  const n = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+}
+function integrationText(snapshot) {
+  const a = snapshot?.activity || {};
+  const done = a.integration_elapsed_sec, total = a.integ_time_sec;
+  if (a.data_state !== 'integrating' || !Number.isFinite(done) || !Number.isFinite(total)) return '';
+  return `${mmss(done)} / ${mmss(total)}`;
+}
+function renderTimelineSvg(snapshot, items, events) {
+  // One row per plan item; the bar shows how much of its integration is done.
+  if (!items.length) return '<div>No plan yet.</div>';
+  const act = snapshot?.activity || {};
+  const x0 = 24, width = PLOT.w - 48, rowH = 86;
+  const rows = items.map((item, i) => {
+    const status = statusFor(item, snapshot, events);
+    const total = Number(item.integration_sec) || 0;
+    const integrating = status === 'current' && act.data_state === 'integrating';
+    const doneSec = status === 'done' ? total : (integrating ? Math.min(total, Number(act.integration_elapsed_sec) || 0) : 0);
+    const frac = total > 0 ? doneSec / total : 0;
+    const y = 30 + i * rowH;
+    const state = status === 'done' ? 'done' : (integrating ? `${mmss(doneSec)} / ${mmss(total)}` : (status === 'current' ? 'preparing' : mmss(total)));
+    const role = item.role === 'main' ? 'continuous' : 'calibration';
+    return `<text x="${x0}" y="${y}" font-size="17" font-weight="700">${esc(itemMode(item))} <tspan font-size="13" font-weight="400" fill="var(--muted)">${esc(role)}</tspan></text>`
+      + `<text x="${x0 + width}" y="${y}" font-size="15" text-anchor="end" style="fill:${status === 'pending' ? 'var(--muted)' : colorFor(status)}">${esc(state)}</text>`
+      + `<rect x="${x0}" y="${y + 12}" width="${width}" height="16" rx="4" fill="var(--necst-border)"/>`
+      + `<rect x="${x0}" y="${y + 12}" width="${width * frac}" height="16" rx="4" fill="${colorFor(status)}"/>`;
+  }).join('');
+  const g = geomOf(items[0]);
+  const height = 30 + items.length * rowH;
+  planViewMeta = {sub: 'measurement steps', rows: [
+    ['Direction', `Az ${Number(g.az_deg).toFixed(3)}\u00b0, El ${Number(g.el_deg).toFixed(3)}\u00b0 (fixed)`],
+  ]};
+  return `<svg width="${PLOT.w}" height="${height}" viewBox="0 0 ${PLOT.w} ${height}" role="img" aria-label="Measurement steps" preserveAspectRatio="xMidYMin meet">${rows}</svg>`;
+}
 function renderSkydipSvg(snapshot, items, events) {
   const rows=skydipRowsFrom(snapshot, items, events);
   if (!rows.length) return '<div>No skydip elevation geometry. Skydip plot needs elevation values in plan geometry.</div>';
@@ -6180,6 +6245,12 @@ function renderHero(snap, psummary, s, fresh, lifeState, finalState) {
   document.getElementById('tileLinesLabel').textContent = linesLabel;
   document.getElementById('tileLinesValue').textContent = (Number.isFinite(doneN) && Number.isFinite(totN) && totN > 0) ? `${doneN} / ${totN}` : (psummary.schedule_step || '-');
   document.getElementById('tileLinesSub').textContent = Number.isFinite(remN) ? `${remN} remaining` : (basis || '-');
+  const integrated = String(obs.type || '').toLowerCase() === 'allan' ? integrationText(snap) : '';
+  if (integrated) {
+    document.getElementById('tileLinesLabel').textContent = 'Integrated';
+    document.getElementById('tileLinesValue').textContent = mmss(act.integration_elapsed_sec);
+    document.getElementById('tileLinesSub').textContent = `of ${mmss(act.integ_time_sec)} \u00b7 step ${psummary.schedule_step}`;
+  }
   document.getElementById('tileElapsedValue').textContent = hmsText(timing.elapsed_sec);
   const elapsedSub = document.getElementById('tileElapsedSub');
   const frozen = fresh.stale && !finalState;
@@ -6188,16 +6259,17 @@ function renderHero(snap, psummary, s, fresh, lifeState, finalState) {
   document.getElementById('tileElapsed').className = 'tile' + (frozen ? ' warning' : '');
   const rem = Number(timing.estimated_remaining_sec);
   document.getElementById('tileRemainingValue').textContent = Number.isFinite(rem) ? `≈ ${hmsText(rem)}` : '-';
-  const etaBits = [compactMethod(timing.remaining_method), usableText(timing.remaining_confidence) ? `conf. ${timing.remaining_confidence}` : '', Number.isFinite(Number(timing.remaining_sample_count)) ? `${timing.remaining_sample_count} samples` : ''].filter(x => x && x !== '-');
+  const etaBits = [compactMethod(timing.remaining_method), usableText(timing.remaining_confidence) ? `conf. ${timing.remaining_confidence}` : '', Number(timing.remaining_sample_count) > 0 ? `${timing.remaining_sample_count} samples` : ''].filter(x => x && x !== '-');
   document.getElementById('tileRemainingSub').textContent = etaBits.join(' · ') || '-';
   const liveIdle = act.live_motion_active === false;
-  const phase = String(liveIdle ? 'IDLE' : (act.phase || plan.mode || '-')).toUpperCase();
+  // The antenna is meant to stand still during Allan variance measurement.
+  const phase = String(integrated ? plan.mode : liveIdle ? 'IDLE' : (act.phase || plan.mode || '-')).toUpperCase();
   const phaseEl = document.getElementById('tilePhaseValue');
   phaseEl.textContent = phase;
   phaseEl.className = 't-value ' + (phase === 'ON' ? 'ok' : (phase === 'IDLE' || phase === '-' ? '' : 'brand'));
   const bad = chopperMismatch(snap) || metadataMismatch(snap);
   const invalid = bad && (sustainedSince.chopper !== undefined || sustainedSince.metadata !== undefined) && ((Date.now() - Math.min(sustainedSince.chopper ?? Infinity, sustainedSince.metadata ?? Infinity)) / 1000 >= 3.0);
-  const stage = usableText(act.control_section_label) || usableText(act.motion_stage) || '';
+  const stage = integrated ? '' : usableText(act.control_section_label) || usableText(act.motion_stage) || '';
   const phaseSub = document.getElementById('tilePhaseSub');
   phaseSub.textContent = invalid ? `${stage ? stage + ' · ' : ''}data may be invalid` : ([stage, usableText(act.data_state).replace(/_/g, ' ')].filter(Boolean).join(' · ') || '-');
   phaseSub.className = 't-sub' + (invalid ? ' danger' : '');

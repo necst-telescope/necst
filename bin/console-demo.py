@@ -66,6 +66,18 @@ HTML = r"""<!doctype html>
 <!-- All assets are served by this process under /static/.  The page makes no external network request (observatory machines may be offline). -->
 <link rel="stylesheet" href="/static/vendor/webawesome-3.16.0/styles/webawesome.css">
 <link rel="stylesheet" href="/static/necst-theme.css">
+<script>
+// Browsers refill form controls after reload or "back" by their order in the page, so
+// values can move to the wrong fields (e.g. a folder name into El) after an update.
+// Saved values are restored by id in setupFormPersistence() instead.
+{
+  const define = customElements.define;
+  customElements.define = function (name, element, options) {
+    if (element.prototype.formStateRestoreCallback) element.prototype.formStateRestoreCallback = function () {};
+    return define.call(this, name, element, options);
+  };
+}
+</script>
 <script type="module" src="/static/vendor/webawesome-3.16.0/webawesome.loader.js" data-webawesome="/static/vendor/webawesome-3.16.0"></script>
 <style>
 /* ---- console-specific styling on top of Web Awesome + necst-theme.css ---- */
@@ -692,6 +704,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
           <wa-tab slot="nav" panel="targetPanel">Tracking</wa-tab>
           <wa-tab slot="nav" panel="chopperPanel">Chopper</wa-tab>
           <wa-tab slot="nav" panel="calPanel">RSky / SkyDip</wa-tab>
+          <wa-tab slot="nav" panel="allanPanel">Allan</wa-tab>
 
           <wa-tab-panel id="mountPanelTab" name="mountPanel">
             <div id="mountPanel">
@@ -820,6 +833,45 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
                 </div>
               </div>
               <p class="hint-text" style="margin:12px 0 0">RSky / SkyDip need authority, like other start actions.</p>
+            </div>
+          </wa-tab-panel>
+
+          <wa-tab-panel id="allanPanelTab" name="allanPanel">
+            <div id="allanPanel">
+              <div class="notice" id="allanStatusNotice">Allan running state is also shown in the header Active badge.</div>
+              <div class="subcard" id="allanCard">
+                <h3>Allan variance</h3>
+                <div class="subgrid">
+                  <wa-select id="allanLoad" label="Load" value="hot" title="What to look at without interruption. HOT shows the stability of the instrument; SKY includes the atmosphere.">
+                    <wa-option value="hot">HOT (instrument)</wa-option>
+                    <wa-option value="sky">SKY (with atmosphere)</wa-option>
+                  </wa-select>
+                  <wa-input id="allanTime" label="time [min]" type="number" min="0" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
+                  <wa-select id="allanSave" label="Channels to save" value="full">
+                    <wa-option value="full">Full band, binned</wa-option>
+                    <wa-option value="obs">Velocity ranges in obs file</wa-option>
+                  </wa-select>
+                  <wa-input value="" id="allanCh" label="channel" placeholder="empty = 1024" inputmode="numeric" title="Power of 2."></wa-input>
+                </div>
+                <div id="allanObsBlock" style="margin-top:12px" hidden>
+                  <wa-input value="" id="allanObs" label="Obs file (NECST side)" placeholder="/root/obs/orion.obs" title="Only the recording setup and target velocity reference are used. The antenna does not track the target."></wa-input>
+                  <div class="actions" style="margin-top:8px">
+                    <wa-button id="allanBrowseObs" variant="neutral" appearance="filled-outlined" type="button" title="Choose a file on the NECST side. The file selected in Observation is not changed.">Browse...</wa-button>
+                    <wa-button id="allanUseObs" variant="neutral" appearance="plain" type="button">Use file selected in Observation</wa-button>
+                  </div>
+                </div>
+                <wa-details summary="Advanced" style="margin:12px 0">
+                  <div class="subgrid">
+                    <wa-input id="allanSettle" label="settle [s]" type="number" min="0" step="5" value="30" inputmode="decimal" title="Wait time before the continuous section."></wa-input>
+                    <wa-input id="allanCal" label="cal [s]" type="number" min="0" step="5" value="10" inputmode="decimal" title="Calibration with the opposite load, before and after. 0 to skip."></wa-input>
+                    <wa-input value="" id="allanAz" label="Az [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                    <wa-input value="" id="allanEl" label="El [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                  </div>
+                </wa-details>
+                <div class="notice bad" id="allanError" hidden></div>
+                <wa-button id="runAllan" variant="brand" appearance="accent">Run Allan</wa-button>
+              </div>
+              <p class="hint-text" style="margin:12px 0 0">Allan needs authority, like other start actions.</p>
             </div>
           </wa-tab-panel>
         </wa-tab-group>
@@ -993,6 +1045,7 @@ const PERSISTED_FORM_FIELDS = [
   'targetKind', 'targetName', 'coord1', 'coord2', 'offsetFrame', 'offsetX', 'offsetY', 'cosCorrection',
   'rskyN', 'rskyInteg', 'rskyCh',
   'skydipInteg', 'skydipCh', 'skydipTpRange',
+  'allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl',
   'obsLogUser', 'obsLogPrefix', 'obsLogOpenPath'
 ];
 function storageKeyForField(id) { return FORM_STORAGE_PREFIX + id; }
@@ -1095,6 +1148,40 @@ function runSkydipFromUi() {
     return Promise.resolve({ok: false, action: 'run_skydip', reason: msg, local_validation: true});
   }
   return api('run_skydip', prepared.params, 'skydip');
+}
+
+function updateAllanSaveUi() {
+  const useObs = qs('allanSave').value === 'obs';
+  qs('allanCh').hidden = useObs;
+  qs('allanObsBlock').hidden = !useObs;
+}
+function allanParamsFromUi() {
+  const value = id => String(qs(id).value || '').trim();
+  const useObs = value('allanSave') === 'obs';
+  const params = {
+    load: value('allanLoad'), time_min: value('allanTime'), settle: value('allanSettle'), cal: value('allanCal'),
+    ch: useObs ? '' : value('allanCh'), obs: useObs ? value('allanObs') : '', az: value('allanAz'), el: value('allanEl')
+  };
+  if (!(numberOrNaN(params.time_min) > 0)) return {ok: false, reason: 'time must be positive.'};
+  if (!(numberOrNaN(params.settle) >= 0)) return {ok: false, reason: 'settle must be 0 or more.'};
+  if (!(numberOrNaN(params.cal) >= 0)) return {ok: false, reason: 'cal must be 0 or more.'};
+  if (useObs && !/\.(obs|toml)$/i.test(params.obs)) return {ok: false, reason: 'Enter an .obs or .toml file on the NECST side.'};
+  const ch = numberOrNaN(params.ch);
+  if (params.ch && !(Number.isInteger(ch) && ch > 0 && Number.isInteger(Math.log2(ch)))) return {ok: false, reason: 'channel must be a power of 2.'};
+  if (Boolean(params.az) !== Boolean(params.el)) return {ok: false, reason: 'Enter both Az and El, or leave both empty.'};
+  if (params.az && !(finite(Number(params.az)) && finite(Number(params.el)))) return {ok: false, reason: 'Az and El must be numbers.'};
+  return {ok: true, params};
+}
+function showAllanError(reason) {
+  qs('allanError').hidden = !reason;
+  qs('allanError').textContent = reason || '';
+}
+async function runAllanFromUi() {
+  const prepared = allanParamsFromUi();
+  showAllanError(prepared.reason);
+  if (!prepared.ok) return;
+  const data = await api('run_allan', prepared.params, 'allan');
+  if (data && data.ok === false) showAllanError(data.reason || data.message || 'Not started. See the log.');
 }
 
 function parseSexagesimalAngle(value, isRa) {
@@ -1229,11 +1316,12 @@ function processMatchesKind(record, kind) {
   if (k === 'observation') return haystack.includes('observation') || haystack.includes('start_observation');
   if (k === 'rsky') return haystack.includes('rsky');
   if (k === 'skydip') return haystack.includes('skydip');
-  if (k === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip');
+  if (k === 'allan') return haystack.includes('allan');
+  if (k === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip') || haystack.includes('allan');
   return haystack.includes(k);
 }
 function matchingRecentFinalProcess(data, pending) {
-  if (!pending || !['observation', 'rsky', 'skydip', 'calibration'].includes(pending.kind)) return null;
+  if (!pending || !['observation', 'rsky', 'skydip', 'allan', 'calibration'].includes(pending.kind)) return null;
   const records = Array.isArray(data && data.processes) ? data.processes : [];
   const startedAt = Number(pending.startedAt || 0) / 1000.0;
   const candidates = records.filter(r => {
@@ -1268,6 +1356,7 @@ function exclusiveStartActionKind(action) {
   if (a === 'mount_move') return 'mount';
   if (a === 'run_rsky') return 'rsky';
   if (a === 'run_skydip') return 'skydip';
+  if (a === 'run_allan') return 'allan';
   if (a === 'start_tracking') return 'tracking';
   return '';
 }
@@ -1371,7 +1460,10 @@ function actualOperationFromStatus(data) {
     };
   }
   const obsActive = sys === 'observing' || (!finalOrIdle && task.includes('observation')) || (!finalOrIdle && Boolean(progress.observation_running)) || (!finalOrIdle && processCategoryActive(data, 'observation'));
-  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (task.includes('rsky') || task.includes('skydip'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
+  // The task may only say HOT or SKY, so use the type of the running observation too.
+  const calType = finalOrIdle ? '' : lowerText(data.operator_status?.observation?.type || '');
+  const calText = `${task} ${['rsky', 'skydip', 'allan'].includes(calType) ? calType : ''}`;
+  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (calText.includes('rsky') || calText.includes('skydip') || calText.includes('allan'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
   const explicitTrackingActive = task.includes('target tracking');
   const atTargetIdle = Boolean((data.mount_target_reached || data.mount_hold_at_target) && data.motion_live_active === false);
   const commandTargetReached = mountPendingReached(data || {}, {kind: 'mount', targetAz: data.command_az, targetEl: data.command_el});
@@ -1383,8 +1475,8 @@ function actualOperationFromStatus(data) {
     return {phase: 'running', kind: 'observation', label: 'OBSERVATION RUNNING', detail: 'Observation execution is confirmed by status/progress/launcher state.'};
   }
   if (calActive) {
-    const kind = task.includes('skydip') ? 'skydip' : (task.includes('rsky') ? 'rsky' : 'calibration');
-    const label = kind === 'skydip' ? 'SKYDIP RUNNING' : (kind === 'rsky' ? 'RSKY RUNNING' : 'CALIBRATION RUNNING');
+    const kind = calText.includes('skydip') ? 'skydip' : (calText.includes('rsky') ? 'rsky' : (calText.includes('allan') ? 'allan' : 'calibration'));
+    const label = kind === 'skydip' ? 'SKYDIP RUNNING' : (kind === 'rsky' ? 'RSKY RUNNING' : (kind === 'allan' ? 'ALLAN RUNNING' : 'CALIBRATION RUNNING'));
     return {phase: 'running', kind, label, detail: 'Calibration execution is confirmed by status or launcher state.'};
   }
   if (mountActive) {
@@ -1404,6 +1496,7 @@ function pendingLabel(pending) {
     mount: ['MOUNT COMMAND SENT', 'Mount command was accepted; waiting for motion confirmation.'],
     rsky: ['STARTING RSKY...', 'RSky command was accepted; waiting for calibration status/launcher confirmation.'],
     skydip: ['STARTING SKYDIP...', 'SkyDip command was accepted; waiting for calibration status/launcher confirmation.'],
+    allan: ['STARTING ALLAN...', 'Allan variance command was accepted; waiting for calibration status/launcher confirmation.'],
     tracking: ['STARTING TRACKING...', 'Tracking command was accepted; waiting for tracking status confirmation.'],
     stop: ['STOP REQUESTED...', 'STOP was sent; waiting for idle status.'],
     abort: ['ABORT REQUESTED...', 'ABORT was sent; waiting for idle status.']
@@ -1460,7 +1553,7 @@ function deriveOperationState(data) {
       return {phase: 'ready', kind: 'idle', label: 'READY', detail: 'Mount command is complete or no motion was needed; Current Az/El matches the requested target.'};
     }
     if (actual.phase === 'running') {
-      if (pending.kind === actual.kind || pending.kind === 'observation' || pending.kind === 'rsky' || pending.kind === 'skydip' || pending.kind === 'mount' || pending.kind === 'tracking') {
+      if (pending.kind === actual.kind || pending.kind === 'observation' || pending.kind === 'rsky' || pending.kind === 'skydip' || pending.kind === 'allan' || pending.kind === 'mount' || pending.kind === 'tracking') {
         state.pendingOperation = null;
       }
       return actual;
@@ -1783,34 +1876,38 @@ function applyOperationUi(op) {
     op.phase === 'attention' ? 'Attention' : (op.phase === 'running' ? 'Running' : (op.phase === 'starting' ? 'Starting' : 'OK')));
   const isObs = op.kind === 'observation';
   const isMount = op.kind === 'mount';
-  const isCal = ['rsky', 'skydip', 'calibration'].includes(op.kind);
+  const isCal = ['rsky', 'skydip', 'allan', 'calibration'].includes(op.kind);
   setCardState('observationCard', isObs ? op.phase : 'ready');
   setCardState('manualCard', (isMount || isCal || op.kind === 'tracking') ? op.phase : 'ready');
   setCardState('rskyCard', (op.kind === 'rsky' || op.kind === 'calibration') ? op.phase : 'ready');
   setCardState('skydipCard', (op.kind === 'skydip' || op.kind === 'calibration') ? op.phase : 'ready');
+  setCardState('allanCard', (op.kind === 'allan' || op.kind === 'calibration') ? op.phase : 'ready');
   setButtonText('startObs', isObs ? (op.phase === 'running' ? 'Running...' : (op.phase === 'starting' ? 'Starting...' : (op.phase === 'attention' ? 'Attention' : 'Start observation'))) : 'Start observation');
   setButtonText('moveMount', isMount ? (op.phase === 'running' ? 'Moving...' : (op.phase === 'starting' ? 'Command sent...' : (op.phase === 'attention' ? 'Check mount' : 'Move mount'))) : 'Move mount');
   setButtonText('runRsky', op.kind === 'rsky' ? (op.phase === 'running' ? 'RSky running...' : (op.phase === 'starting' ? 'Starting RSky...' : (op.phase === 'attention' ? 'Attention' : 'Run RSky'))) : 'Run RSky');
   setButtonText('runSkydip', op.kind === 'skydip' ? (op.phase === 'running' ? 'SkyDip running...' : (op.phase === 'starting' ? 'Starting SkyDip...' : (op.phase === 'attention' ? 'Attention' : 'Run SkyDip'))) : 'Run SkyDip');
+  setButtonText('runAllan', op.kind === 'allan' ? (op.phase === 'running' ? 'Allan running...' : (op.phase === 'starting' ? 'Starting Allan...' : (op.phase === 'attention' ? 'Attention' : 'Run Allan'))) : 'Run Allan');
   setButtonBusyClass('startObs', isObs ? op.phase : 'ready');
   setButtonBusyClass('moveMount', isMount ? op.phase : 'ready');
   setButtonBusyClass('runRsky', op.kind === 'rsky' ? op.phase : 'ready');
   setButtonBusyClass('runSkydip', op.kind === 'skydip' ? op.phase : 'ready');
+  setButtonBusyClass('runAllan', op.kind === 'allan' ? op.phase : 'ready');
   enforceOperationLocks();
 }
+const ALLAN_FIELDS = ['allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanBrowseObs', 'allanUseObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl'];
 function enforceOperationLocks() {
   const op = state.currentOperation || {phase: 'ready', kind: 'idle'};
   const locked = operationLocksActive(op);
   const lockIds = [
     'startObs', 'checkObs', 'dryRunObs', 'openObsChooser', 'previewCurrentObs',
     'recentDir', 'obsFilename', 'obsMode', 'obsChannel', 'obsPreview', 'obsFile',
-    'moveMount', 'dryRunMount', 'startTracking', 'runRsky', 'runSkydip',
+    'moveMount', 'dryRunMount', 'startTracking', 'runRsky', 'runSkydip', 'runAllan', ...ALLAN_FIELDS,
     'rskyN', 'rskyInteg', 'rskyCh', 'skydipInteg', 'skydipCh', 'skydipTpRange'
   ];
   const formOnlyIds = [
     'openObsChooser', 'previewCurrentObs', 'recentDir', 'obsFilename', 'obsMode',
     'obsChannel', 'obsPreview', 'obsFile', 'rskyN', 'rskyInteg', 'rskyCh',
-    'skydipInteg', 'skydipCh', 'skydipTpRange'
+    'skydipInteg', 'skydipCh', 'skydipTpRange', ...ALLAN_FIELDS
   ];
   if (locked) {
     lockIds.forEach(id => setDisabled(id, true));
@@ -2015,7 +2112,7 @@ function processIsActive(p) {
 function processMatchesCategory(p, category) {
   const haystack = [p && p.category, p && p.action, p && p.label, p && p.command].flat().join(' ').toLowerCase();
   if (category === 'observation') return haystack.includes('observation') || haystack.includes('obs') || haystack.includes('psw') || haystack.includes('otf');
-  if (category === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip');
+  if (category === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip') || haystack.includes('allan');
   return false;
 }
 function renderProcessRows(processes) {
@@ -2399,6 +2496,7 @@ function applyCapabilities(data) {
   );
   setDisabled('runRsky', liveGuarded || antennaMotionDisabled || caps.rsky === false);
   setDisabled('runSkydip', liveGuarded || antennaMotionDisabled || caps.skydip === false);
+  setDisabled('runAllan', liveGuarded || antennaMotionDisabled || caps.allan === false);
   if (caps.mount_move === false || liveGuarded || antennaMotionDisabled) {
     setDisabled('moveMount', true);
   }
@@ -2409,12 +2507,14 @@ function applyCapabilities(data) {
     qs('moveMount').title = antennaMotionReason;
     qs('runRsky').title = antennaMotionReason;
     qs('runSkydip').title = antennaMotionReason;
+    qs('runAllan').title = antennaMotionReason;
   } else {
     qs('startObs').title = 'Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.';
     qs('startTracking').title = 'Start tracking the selected target. Stop it with Antenna Stop.';
     qs('moveMount').title = 'Send a mechanical mount Az/El move only after client and server validation pass.';
     qs('runRsky').title = 'Run the RSky calibration sequence.';
     qs('runSkydip').title = 'Run the SkyDip calibration sequence.';
+    qs('runAllan').title = 'Hold the antenna and record a constant load without interruption.';
   }
   if (caps.mount_move === false) {
     setDisabled('dryRunMount', true);
@@ -2534,7 +2634,9 @@ async function loadServerObsRoots() {
       info.textContent = 'NECST-side file chooser: no readable locations are available.';
     }
   } catch (err) {
-    await useDemoObsBrowser(String(err && err.message ? err.message : err));
+    const reason = String(err && err.message ? err.message : err);
+    if (demoObsAllowed()) await useDemoObsBrowser(reason);
+    else if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
   }
 }
 function formatFileSize(size) {
@@ -2594,6 +2696,8 @@ function demoPreviewFile(path) {
   const text = node.text || '';
   return {ok: true, path: p, directory: dirnameOf(p), filename: basenameOf(p), text, size_bytes: text.length, returned_bytes: text.length, line_count: text.split('\n').length, truncated: false};
 }
+// The real console must never show sample files, even if a folder cannot be opened.
+function demoObsAllowed() { return !window.NECST_CONSOLE_CONFIG; }
 async function useDemoObsBrowser(reason) {
   state.demoObsBrowser = true;
   const roots = demoObsRootsPayload();
@@ -2636,7 +2740,7 @@ async function browseServerObs(dir) {
   if (!browseDir) {
     if (info) info.textContent = 'NECST-side file chooser: choose a root or folder.';
     list.innerHTML = '<div class="file-empty">No readable NECST-side location is available.</div>';
-    return;
+    return false;
   }
   try {
     if (info) info.textContent = 'NECST-side file chooser: loading...';
@@ -2654,13 +2758,16 @@ async function browseServerObs(dir) {
     setDirectoryDatalist([data.directory, ...(state.serverObsRoots || []).map(r => r.path)]);
     renderServerObsEntries(entries, data.directory || browseDir);
     if (info) info.textContent = `${state.demoObsBrowser ? 'Demo ' : ''}NECST-side file chooser: ${entries.length} item(s) in ${data.directory || browseDir}`;
+    return true;
   } catch (err) {
-    if (!state.demoObsBrowser) {
-      await useDemoObsBrowser(String(err && err.message ? err.message : err));
-      return;
+    const reason = String(err && err.message ? err.message : err);
+    if (!state.demoObsBrowser && demoObsAllowed()) {
+      await useDemoObsBrowser(reason);
+      return true;
     }
     list.innerHTML = '<div class="file-empty">Cannot open this folder. Check the path.</div>';
-    if (info) info.textContent = 'NECST-side file chooser error: ' + err;
+    if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
+    return false;
   }
 }
 async function previewServerObsFile(path) {
@@ -2691,18 +2798,34 @@ async function previewServerObsFile(path) {
   }
 }
 
-function openObsChooser() {
+// The chooser is shared: Observation (default) or the obs file field of Allan.
+async function openObsChooser(target = 'observation') {
   const modal = qs('obsChooserModal');
   if (!modal) return;
+  state.obsChooserTarget = target;
+  const chosen = qs(target === 'allan' ? 'allanObs' : 'obsPath').value.trim();
+  state.selectedObsPath = /\.(obs|toml)$/i.test(chosen) ? chosen : '';
+  qs('useSelectedObs').disabled = !state.selectedObsPath;
   modal.open = true;
-  const current = qs('obsPath').value.trim() || qs('serverObsDir').value.trim() || (qs('serverObsRoot') ? qs('serverObsRoot').value : '');
-  if (current) {
-    const dir = current.match(/\.(obs|toml)$/i) ? dirnameOf(current) : current;
-    browseServerObs(dir);
-  } else {
-    loadServerObsRoots();
+  // Start from the first folder that can be opened.
+  if (!(state.serverObsRoots || []).length) await loadServerObsRoots();
+  const folderOf = path => /\.(obs|toml)$/i.test(path) ? dirnameOf(path) : path;
+  const folders = [chosen, qs('obsPath').value.trim(), qs('serverObsDir').value.trim(), qs('serverObsRoot').value]
+    .map(folderOf).filter(path => path.startsWith('/'));
+  for (const folder of new Set(folders)) {
+    if (await browseServerObs(folder)) break;
   }
   setTimeout(() => { try { qs('serverObsDir').focus(); } catch (_) {} }, 0);
+}
+async function applyChosenObs(path) {
+  if (state.obsChooserTarget === 'allan') {
+    qs('allanObs').value = path;
+    saveFormField('allanObs');
+    showAllanError('');
+  } else {
+    await previewServerObsFile(path);
+  }
+  closeObsChooser();
 }
 function closeObsChooser() {
   const modal = qs('obsChooserModal');
@@ -2871,7 +2994,7 @@ function renderStatus(data) {
       : 'Observation launcher/state needs recovery. Confirm the telescope and recorder are safe, then recover:');
   }
   setBadge('manualBadge', operation.phase === 'attention' ? 'bad' : (operation.phase === 'running' ? 'warn' : motionClass),
-    ['mount', 'tracking', 'rsky', 'skydip', 'calibration'].includes(operation.kind) ? operation.label : upperFirst(data.manual_state));
+    ['mount', 'tracking', 'rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind) ? operation.label : upperFirst(data.manual_state));
   setText('encAzValue', finiteStatusNumber(data.az) ? `${Number(data.az).toFixed(3)}\u00b0` : '\u2014');
   setText('encElValue', finiteStatusNumber(data.el) ? `${Number(data.el).toFixed(3)}\u00b0` : '\u2014');
   setText('posSummary', `${formatMaybeNumber(data.az)} / ${formatMaybeNumber(data.el)}`);
@@ -2884,12 +3007,10 @@ function renderStatus(data) {
   updateAntennaRemoteStatus((data.live_telemetry || {}).antenna_remote_status || {});
   updateObservationOutputBox(data);
   qs('stopTracking').disabled = data.manual_state !== 'tracking';
-  if (['rsky', 'skydip', 'calibration'].includes(operation.kind)) {
-    qs('calStatusNotice').textContent = operation.label + ': ' + operation.detail;
-    qs('calStatusNotice').className = 'notice ' + (operation.phase === 'attention' ? 'bad' : 'warn');
-  } else {
-    qs('calStatusNotice').textContent = `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
-    qs('calStatusNotice').className = 'notice';
+  const calRunning = ['rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind);
+  for (const id of ['calStatusNotice', 'allanStatusNotice']) {
+    qs(id).textContent = calRunning ? `${operation.label}: ${operation.detail}` : `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
+    qs(id).className = calRunning ? `notice ${operation.phase === 'attention' ? 'bad' : 'warn'}` : 'notice';
   }
   renderRuntime(data);
   applyCapabilities(data);
@@ -3165,7 +3286,8 @@ qs('obsFile').addEventListener('change', async (ev) => {
   updatePreviewInfo();
   setNotice(qs('obsValidation'), 'warn', 'Local preview loaded for visual comparison only. Start still uses the NECST-side computed run path.');
 });
-qs('openObsChooser').addEventListener('click', openObsChooser);
+qs('openObsChooser').addEventListener('click', () => openObsChooser());
+qs('allanBrowseObs').addEventListener('click', () => openObsChooser('allan'));
 qs('closeObsChooser').addEventListener('click', closeObsChooser);
 // Backdrop click and Escape are handled by <wa-dialog light-dismiss>.
 qs('previewCurrentObs').addEventListener('click', async () => {
@@ -3174,8 +3296,7 @@ qs('previewCurrentObs').addEventListener('click', async () => {
 });
 qs('useSelectedObs').addEventListener('click', async () => {
   if (!state.selectedObsPath) return;
-  await previewServerObsFile(state.selectedObsPath);
-  closeObsChooser();
+  await applyChosenObs(state.selectedObsPath);
 });
 qs('serverObsRoot').addEventListener('change', async () => {
   qs('serverObsDir').value = qs('serverObsRoot').value;
@@ -3213,8 +3334,7 @@ qs('serverObsFiles').addEventListener('click', async (ev) => {
     state.selectedObsPath = path;
     const useButton = qs('useSelectedObs');
     if (useButton) useButton.disabled = false;
-    await previewServerObsFile(path);
-    closeObsChooser();
+    await applyChosenObs(path);
   }
 });
 qs('serverObsFiles').addEventListener('keydown', async (ev) => {
@@ -3308,6 +3428,9 @@ qs('antennaLocal').addEventListener('click', () => api('set_antenna_remote', {re
 qs('antennaRemote').addEventListener('click', () => api('set_antenna_remote', {remote: true}));
 qs('runRsky').addEventListener('click', () => api('run_rsky', {n: qs('rskyN').value, integ: qs('rskyInteg').value, ch: qs('rskyCh').value}, 'rsky'));
 qs('runSkydip').addEventListener('click', () => runSkydipFromUi());
+qs('runAllan').addEventListener('click', () => runAllanFromUi());
+qs('allanUseObs').addEventListener('click', () => { qs('allanObs').value = qs('obsPath').value; saveFormField('allanObs'); });
+['input', 'change'].forEach(ev => qs('allanSave').addEventListener(ev, updateAllanSaveUi));
 qs('addObsLogComment').addEventListener('click', async () => {
   const comment = qs('obsLogComment').value;
   const data = await api('obslog_comment', {comment});
@@ -3433,7 +3556,7 @@ function getStatusRefreshMs() {
 }
 const statusRefreshMs = getStatusRefreshMs();
 function bootConsole() {
-  setupFormPersistence(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs); refreshTimeSync();
+  setupFormPersistence(); updateAllanSaveUi(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs); refreshTimeSync();
 }
 // Start after the Web Awesome form controls are upgraded so restored values
 // (localStorage) are applied to the real components.  If the components do not
@@ -4538,6 +4661,7 @@ EXCLUSIVE_START_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
 }
 EXCLUSIVE_START_BLOCK_SEC = 3.0
 EXCLUSIVE_START_STATUS_SEC = 15.0
@@ -4610,6 +4734,8 @@ def _demo_obslog_mode_for_action(action: str, params: Dict[str, Any]) -> str:
         return "RSky"
     if action == "run_skydip":
         return "SkyDip"
+    if action == "run_allan":
+        return "Allan"
     if action.startswith("terminate_") or action in {"kill_process"}:
         return "Recovery"
     return "Console"
@@ -4634,6 +4760,7 @@ def _demo_obslog_event_for_action(action: str) -> Optional[str]:
         "chopper_recover": "chopper_recover_clicked",
         "run_rsky": "rsky_clicked",
         "run_skydip": "skydip_clicked",
+        "run_allan": "allan_clicked",
         "terminate_process": "local_launcher_force_kill_clicked",
         "kill_process": "local_launcher_force_kill_clicked",
         "terminate_observation_launcher": "local_observation_launcher_force_kill_clicked",
@@ -4650,9 +4777,9 @@ def _demo_obslog_action_text(action: str, params: Dict[str, Any]) -> str:
         return f"Az={params.get('az', '')}, El={params.get('el', '')}"
     if action == "start_tracking":
         return str(params.get("kind") or "target")
-    if action in {"run_rsky", "run_skydip"}:
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         bits = []
-        for key in ("n", "integ", "ch", "tp_range"):
+        for key in ("n", "load", "time_min", "integ", "ch", "tp_range", "obs", "settle", "cal", "az", "el"):
             if params.get(key) not in (None, ""):
                 bits.append(f"{key}={params.get(key)}")
         return ", ".join(bits)
@@ -4998,6 +5125,25 @@ def handle_action(
         _demo_set_record(state, f"necst_skydip_{time.strftime('%Y%m%d_%H%M%S')}")
         server.add_log(True, f"{authority_msg}: integ={integ:g} s")
         return True, "SkyDip started"
+
+    if action == "run_allan":
+        ok, reason, minutes = _validate_positive_float(params.get("time_min", 60), "Allan time")
+        if not ok:
+            server.add_log(False, f"Allan not started: {reason}")
+            return False, reason
+        authority_msg = _with_authority(server, session_id, "Allan")
+        if "rejected" in authority_msg:
+            server.add_log(False, authority_msg)
+            return False, authority_msg
+        _demo_mark_exclusive_start_guard(state, action, "Allan")
+        state.command_az = None
+        state.command_el = None
+        state.state = "calibrating"
+        state.manual_state = "calibration"
+        state.active_task = "Allan"
+        _demo_set_record(state, f"necst_allan_{time.strftime('%Y%m%d_%H%M%S')}")
+        server.add_log(True, f"{authority_msg}: load={params.get('load', 'hot')}, time={minutes:g} min")
+        return True, "Allan started"
 
     reason = f"unknown action: {action!r}"
     server.add_log(False, reason)

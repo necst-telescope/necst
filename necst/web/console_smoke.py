@@ -152,6 +152,7 @@ def _check_status(base_url: str, timeout: float) -> Tuple[List[SmokeItem], JsonD
         "observation_start",
         "rsky",
         "skydip",
+        "allan",
         "chopper_status",
         "chopper_move",
         "chopper_maintenance",

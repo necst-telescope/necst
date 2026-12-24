@@ -98,6 +98,9 @@ class NullProgressReporter:
     def update(self, **sections: Any) -> None:  # pragma: no cover
         return None
 
+    def heartbeat(self, **sections: Any) -> None:  # pragma: no cover
+        return None
+
     def event(self, event: str, **fields: Any) -> None:  # pragma: no cover
         return None
 
@@ -545,6 +548,15 @@ class ObservationProgressReporter:
             self._write_snapshot()
         except Exception as exc:
             self._log_debug(f"Observation progress update failed: {exc}")
+
+    def heartbeat(self, **sections: Any) -> None:
+        """Refresh elapsed and remaining time during a long plan item.
+
+        The snapshot is otherwise written only when the state changes, so it would
+        look frozen while a single integration lasts for minutes or hours.
+        """
+        self._refresh_remaining_estimate()
+        self.update(**sections)
 
     def set_lifecycle(self, state: str, **fields: Any) -> None:
         payload = {"state": state, **fields}
@@ -1024,6 +1036,23 @@ class ObservationProgressReporter:
             return None
         return max(0.0, elapsed * (1.0 - progress_fraction) / progress_fraction)
 
+    def _planned_remaining(self, now: float) -> Optional[float]:
+        """Remaining time if the duration of every plan item is known in advance."""
+        items = self._plan_items
+        durations = [_finite_float(x.get("planned_duration_sec")) for x in items]
+        if not items or any(x is None for x in durations):
+            return None
+        remaining = sum(
+            float(item["planned_duration_sec"])
+            for item in self._plan_items_after_current()
+        )
+        open_item = self._latest_open_item(self._events_all)
+        if open_item is not None:
+            started = _finite_float(open_item.get("time_unix")) or now
+            planned = _finite_float(open_item.get("planned_duration_sec")) or 0.0
+            remaining += max(0.0, planned - max(0.0, now - started))
+        return remaining
+
     def _refresh_remaining_estimate(self, *, now: Optional[float] = None) -> None:
         """Update ETA fields in the snapshot using observed event history.
 
@@ -1053,6 +1082,28 @@ class ObservationProgressReporter:
                         "remaining_sample_count": 0,
                     }
                 )
+                return
+
+            planned_remaining = self._planned_remaining(now)
+            if planned_remaining is not None:
+                estimated_total = elapsed + planned_remaining
+                timing.update(
+                    {
+                        "estimated_remaining_sec": planned_remaining,
+                        "estimated_total_sec": estimated_total,
+                        "estimated_completion_unix": now + planned_remaining,
+                        "remaining_method": "planned_duration",
+                        "remaining_confidence": "high",
+                        "remaining_sample_count": 0,
+                    }
+                )
+                total_planned = sum(
+                    float(item["planned_duration_sec"]) for item in self._plan_items
+                )
+                if total_planned > 0:
+                    self.snapshot.setdefault("plan", {})["percent"] = 100.0 * max(
+                        0.0, 1.0 - planned_remaining / total_planned
+                    )
                 return
 
             current_events = [dict(ev) for ev in self._events_all]
