@@ -60,6 +60,30 @@ def test_invalid_spectra_are_ignored(capsys):
         assert curve.avar[short] == pytest.approx(curve.white[short], rel=0.15)
 
 
+def test_broken_spectra_are_dropped(capsys):
+    rng = np.random.default_rng(0)
+    bandpass = np.geomspace(1, 100, 64)
+    spectra = bandpass * (1 + 0.01 * rng.normal(size=(30, 64)))
+    # Restarts from channel 0 halfway, at the end and the start of chunks.
+    for row, cut in [(9, 40), (20, 50)]:
+        spectra[row, cut:] = bandpass[: 64 - cut]
+    chunks = [spectra[:10], spectra[10:20], spectra[20:]]
+    result = np.concatenate(list(allan.drop_broken(chunks, first_row=100)))
+    assert np.flatnonzero(np.isnan(result).all(axis=1)).tolist() == [9, 20]
+    assert np.delete(result, [9, 20], axis=0) == pytest.approx(
+        np.delete(spectra, [9, 20], axis=0)
+    )
+    assert "2 broken spectra (row 109, 120)" in capsys.readouterr().out
+
+
+def test_level_change_is_not_broken():
+    spectra = np.ones((20, 16))
+    spectra[10:] = 5
+    spectra[5] = 0
+    result = np.concatenate(list(allan.drop_broken([spectra])))
+    assert result == pytest.approx(spectra)
+
+
 def test_board_without_signal():
     with pytest.raises(ValueError, match="Too few valid spectra"):
         allan.analyze([np.zeros((100, 8))], np.arange(100), 0.1, 1e5, {"1": 1})
