@@ -31,1199 +31,991 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def _load_send_static():
+    """Return ``send_static`` from ``necst/web/static_files.py``.
+
+    The demo is standalone (no ROS), so the helper is loaded from its file
+    next to this script first, which avoids importing the ``necst`` package.
+    Falls back to the installed ``necst.web.static_files``.
+    """
+
+    import importlib.util
+
+    helper = Path(__file__).resolve().parents[1] / "necst" / "web" / "static_files.py"
+    if helper.is_file():
+        spec = importlib.util.spec_from_file_location("_necst_static_files", helper)
+        if spec is not None and spec.loader is not None:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.send_static
+    from necst.web.static_files import send_static  # type: ignore
+
+    return send_static
+
+
+send_static = _load_send_static()
+
+
 HTML = r"""<!doctype html>
-<html lang="en">
+<html lang="en" class="wa-dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>NECST Operator Console Demo</title>
+<!-- All assets are served by this process under /static/.  The page makes no external network request (observatory machines may be offline). -->
+<link rel="stylesheet" href="/static/vendor/webawesome-3.16.0/styles/webawesome.css">
+<link rel="stylesheet" href="/static/necst-theme.css">
+<script>
+// Browsers refill form controls after reload or "back" by their order in the page, so
+// values can move to the wrong fields (e.g. a folder name into El) after an update.
+// Saved values are restored by id in setupFormPersistence() instead.
+{
+  const define = customElements.define;
+  customElements.define = function (name, element, options) {
+    if (element.prototype.formStateRestoreCallback) element.prototype.formStateRestoreCallback = function () {};
+    return define.call(this, name, element, options);
+  };
+}
+</script>
+<script type="module" src="/static/vendor/webawesome-3.16.0/webawesome.loader.js" data-webawesome="/static/vendor/webawesome-3.16.0"></script>
 <style>
+/* ---- console-specific styling on top of Web Awesome + necst-theme.css ---- */
 :root {
-  --bg: #0b1020;
-  --panel: #11182c;
-  --panel2: #151f37;
-  --line: #28324a;
-  --text: #eaf0ff;
-  --muted: #aab6d4;
-  --faint: #7380a0;
-  --ok: #56d364;
-  --warn: #f2cc60;
-  --bad: #ff6b6b;
-  --accent: #7aa2ff;
-  --accent2: #9fd1ff;
-  --shadow: rgba(0, 0, 0, 0.35);
+  --bad: var(--necst-danger-text);
+  --ok: var(--necst-success-text);
+  --warn: var(--necst-warning-text);
+  --faint: var(--necst-text-quiet);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-body {
-  margin: 0;
-  color: var(--text);
-  background: radial-gradient(circle at top left, #1b2c58 0, var(--bg) 34rem);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+body { margin: 0; line-height: 1.45; }
+[hidden] { display: none !important; }
+small { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+code { font-family: var(--mono); }
+a { color: var(--necst-brand-text); }
+
+/* ---- Web Awesome control tuning ---- */
+wa-button, wa-input, wa-select, wa-textarea { --wa-form-control-height: 36px; font-size: var(--necst-fs-value); }
+wa-button { --wa-form-control-padding-inline: 14px; }
+wa-button[variant="neutral"] {
+  --wa-color-fill-normal: var(--necst-surface-2);
+  --wa-color-border-normal: var(--necst-border);
+  --wa-color-on-normal: var(--necst-text);
+  --wa-color-fill-quiet: #2b3038;
+  --wa-color-on-quiet: var(--necst-text);
+  --wa-color-border-loud: var(--necst-border);
 }
-button, input, select, textarea { font: inherit; }
-button {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--text);
-  background: #1a2440;
-  padding: 8px 12px;
-  cursor: pointer;
+wa-button[variant="brand"][appearance="accent"] {
+  --wa-color-fill-loud: var(--necst-brand);
+  --wa-color-on-loud: #fff;
 }
-button:hover:not(:disabled) { border-color: var(--accent); background: #202d52; }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
-button.compact { padding: 7px 10px; min-width: 72px; }
-button.primary.large, button.danger.large { min-width: 160px; min-height: 44px; }
-input, select, textarea {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--text);
-  background: #0d1428;
-  padding: 8px 10px;
-  outline: none;
+wa-button[variant="brand"][appearance="plain"] {
+  --wa-color-on-quiet: var(--necst-brand-text);
+  --wa-color-fill-quiet: var(--necst-brand-quiet);
 }
-input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-input[readonly] { color: var(--muted); background: #10182e; }
-textarea {
-  resize: vertical;
-  min-height: 160px;
-  max-height: 460px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+wa-button[variant="danger"][appearance="accent"] {
+  --wa-color-fill-loud: var(--necst-danger);
+  --wa-color-on-loud: #fff;
 }
-label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 4px; }
-small { color: var(--faint); }
-.header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  background: rgba(11, 16, 32, 0.94);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--line);
-  box-shadow: 0 6px 24px var(--shadow);
+wa-button[variant="danger"][appearance="filled-outlined"] {
+  --wa-color-fill-normal: var(--necst-danger-quiet);
+  --wa-color-border-normal: var(--necst-danger-border);
+  --wa-color-on-normal: var(--necst-danger-text);
 }
-.header-inner {
-  display: grid;
-  grid-template-columns: minmax(420px, 1fr) auto;
-  gap: 8px 12px;
-  align-items: center;
-  padding: 10px 16px;
+wa-button.compact { --wa-form-control-height: 32px; --wa-form-control-padding-inline: 12px; }
+wa-button.link { --wa-form-control-padding-inline: 8px; }
+wa-button.selected::part(base) { box-shadow: 0 0 0 2px rgba(115,219,153,0.35); border-color: var(--necst-success-text); }
+wa-button.busy::part(base) { background: var(--necst-warning-quiet); border-color: var(--necst-warning-border); color: var(--necst-warning-text); }
+wa-button.pending::part(base) { background: var(--necst-brand-quiet); border-color: var(--necst-brand); color: var(--necst-brand-text); }
+wa-button.recovery-danger[variant="danger"] { --wa-form-control-height: 34px; }
+wa-input, wa-textarea, wa-select {
+  --wa-form-control-background-color: var(--necst-field);
+  --wa-form-control-border-color: var(--necst-border);
+  --wa-form-control-value-color: var(--necst-text);
+  --wa-form-control-label-color: var(--necst-text-quiet);
+  --wa-form-control-label-font-weight: 400;
+  --wa-form-control-hint-color: var(--necst-text-quiet);
+  --wa-form-control-placeholder-color: #6c7380;
+  --wa-form-control-padding-inline: 12px;
 }
-.header-main { min-width: 0; }
-.title { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.title h1 { margin: 0; font-size: 18px; letter-spacing: 0.01em; }
-.title .subtitle { color: var(--muted); font-size: 12px; }
-.status-line { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 7px; }
-.node-health {
-  grid-column: 1 / -1;
-  margin-top: 2px;
-  width: 100%;
-  max-width: 100%;
-  border: 1px solid rgba(40,50,74,0.9);
-  border-radius: 12px;
-  background: rgba(255,255,255,0.035);
-  color: var(--muted);
+wa-input::part(form-control-label), wa-textarea::part(form-control-label), wa-select::part(form-control-label) {
+  font-size: var(--necst-fs-label); margin-bottom: 4px;
 }
-.node-health[hidden] { display: none; }
-.node-health summary {
-  cursor: pointer;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 5px 8px;
-  list-style: none;
+wa-input[readonly]::part(input) { color: var(--necst-text-quiet); }
+wa-input.invalid::part(base), wa-select.invalid::part(combobox), wa-textarea.invalid::part(base) { border-color: var(--necst-danger) !important; }
+wa-input.valid::part(base) { border-color: var(--necst-success-text) !important; }
+wa-input.mono::part(input), wa-textarea::part(textarea) { font-family: var(--mono); }
+wa-textarea { --wa-form-control-height: auto; }
+wa-textarea::part(textarea) { min-height: 150px; font-size: 13px; }
+wa-select::part(combobox) { font-size: var(--necst-fs-value); }
+wa-option { font-size: var(--necst-fs-value); }
+wa-details {
+  --spacing: 12px;
+  --wa-panel-border-radius: 8px;
+  border-color: var(--necst-border);
+  background: transparent;
 }
-.node-health summary::-webkit-details-marker { display: none; }
-.node-health summary::before { content: "▸"; color: var(--faint); }
-.node-health[open] summary::before { content: "▾"; }
-.node-health-details {
-  display: grid;
-  gap: 4px;
-  max-width: min(100%, 980px);
-  margin: 0 auto;
-  padding: 0 8px 8px 22px;
-  font-size: 12px;
+wa-details::part(header) { padding: 8px 12px; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); }
+wa-details::part(content) { padding: 4px 12px 12px; }
+wa-details + wa-details, .stack > wa-details { margin-top: 10px; }
+wa-details[open]::part(header) { color: var(--necst-text); }
+wa-callout { font-size: var(--necst-fs-body); --wa-panel-border-radius: 8px; }
+wa-callout[variant="warning"] { --wa-color-fill-quiet: var(--necst-warning-quiet); --wa-color-fill-normal: var(--necst-warning-quiet); --wa-color-border-normal: var(--necst-warning-border); --wa-color-on-normal: var(--necst-text); }
+wa-callout[variant="danger"] { --wa-color-fill-quiet: var(--necst-danger-quiet); --wa-color-fill-normal: var(--necst-danger-quiet); --wa-color-border-normal: var(--necst-danger-border); --wa-color-on-normal: var(--necst-text); }
+wa-callout[variant="brand"] { --wa-color-fill-quiet: var(--necst-brand-quiet); --wa-color-fill-normal: var(--necst-brand-quiet); --wa-color-border-normal: #1d4f94; --wa-color-on-normal: var(--necst-text); }
+wa-callout .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
+#launcherFailureBanner .dot, #obsRecoveryBox .dot { color: var(--necst-danger-text); }
+wa-callout[variant="warning"] .dot, wa-callout[variant="warning"] strong { color: var(--necst-warning-text); }
+wa-callout[variant="danger"] .dot, wa-callout[variant="danger"] strong.callout-title { color: var(--necst-danger-text); }
+wa-callout[variant="brand"] .dot, wa-callout[variant="brand"] strong { color: var(--necst-brand-text); }
+
+/* badges: pill + status dot */
+wa-badge {
+  font-size: var(--necst-fs-label);
+  font-weight: 600;
+  padding: 4px 10px;
+  background: var(--necst-surface-2);
+  color: var(--necst-text-quiet);
+  border-color: transparent;
 }
-.node-health-row {
-  display: grid;
-  grid-template-columns: 34px minmax(120px, 210px) minmax(180px, 1fr);
-  gap: 8px;
-  align-items: baseline;
+wa-badge::part(base)::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
+wa-badge[variant="success"] { background: var(--necst-success-quiet); color: var(--necst-success-text); }
+wa-badge[variant="warning"] { background: var(--necst-warning-quiet); color: var(--necst-warning-text); }
+wa-badge[variant="danger"] { background: var(--necst-danger-quiet); color: var(--necst-danger-text); }
+wa-badge[variant="brand"] { background: var(--necst-brand-quiet); color: var(--necst-brand-text); }
+wa-badge.nodot::part(base)::before { display: none; }
+wa-badge.mono { font-family: var(--mono); }
+
+/* ---- App bar (shared .necst-appbar styles live in necst-theme.css) ---- */
+.authority { text-align: left; line-height: 1.2; }
+.authority .auth-main { font-size: var(--necst-fs-body); font-weight: 600; color: var(--necst-text); }
+.authority .auth-main.warn { color: var(--necst-warning-text); }
+.authority .auth-main.ok { color: var(--necst-success-text); }
+.authority small { display: block; font-size: 12px; color: var(--necst-text-quiet); }
+.auth-pill { padding-left: 14px; }
+.auth-pill wa-button { --wa-form-control-height: 32px; }
+.appbar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.safety-actions wa-button { --wa-form-control-height: 40px; }
+#stopButton::part(base), #abortObs::part(base) { font-weight: 700; letter-spacing: .02em; }
+#stopButton::part(base) { padding-inline: 18px; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 6px 16px -8px rgba(213,51,60,.9); }
+#stopButton::part(label)::before { content: ""; display: inline-block; width: 11px; height: 11px; background: #fff; margin-right: 8px; border-radius: 2px; }
+
+/* ---- Page ---- */
+.page { padding: 18px 24px 28px; max-width: 1640px; margin: 0 auto; display: grid; gap: 16px; }
+.mode-callout { margin: 0; }
+
+/* status tiles */
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.tile { border: 1px solid var(--necst-border); border-radius: var(--necst-radius-card); background: var(--necst-surface); padding: 14px 16px 16px; min-width: 0; }
+.tile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.tile-value { font-size: var(--necst-fs-stat); font-weight: 700; line-height: 1.2; margin-top: 4px; overflow-wrap: anywhere; }
+.tile-value.sentence { text-transform: lowercase; }
+.tile-value.sentence::first-letter { text-transform: uppercase; }
+.tile-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); margin-top: 6px; overflow-wrap: anywhere; }
+.tile.dim .tile-value { color: var(--necst-text-quiet); }
+.tile.starting { border-color: var(--necst-brand); }
+.tile.running { border-color: var(--necst-warning-border); background: #211d14; }
+.tile.attention { border-color: var(--necst-danger-border); background: #2a1619; }
+.tile.attention .tile-value { color: var(--necst-danger-text); }
+.tile.running .tile-value { color: var(--necst-warning-text); }
+.tile.warn { border-color: var(--necst-warning-border); }
+.tile.warn .tile-value { color: var(--necst-warning-text); }
+.tile.bad { border-color: var(--necst-danger-border); }
+.tile.bad .tile-value { color: var(--necst-danger-text); }
+
+/* one-line health strip */
+.health-strip { --wa-panel-border-radius: 10px; --spacing: 14px; border-color: var(--necst-border); background: var(--necst-surface); }
+.health-strip::part(header) { padding: 8px 14px; }
+.strip { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; flex: 1; min-width: 0; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.strip-item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.strip-item .strip-text { color: var(--necst-text-quiet); }
+.strip-item.is-warn .strip-text { color: var(--necst-warning-text); }
+.strip-item.is-bad .strip-text { color: var(--necst-danger-text); }
+.node-health-details { display: grid; gap: 6px; font-size: var(--necst-fs-body); }
+.node-health-row { display: grid; grid-template-columns: 56px minmax(120px, 220px) minmax(180px, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.node-health-row .name { overflow-wrap: anywhere; color: var(--necst-text-quiet); }
+.node-health-note { color: var(--necst-text-quiet); overflow-wrap: anywhere; }
+.node-health-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+
+/* main two columns */
+.main-grid { --console-left: 59%; display: grid; grid-template-columns: minmax(360px, var(--console-left)) 16px minmax(360px, 1fr); gap: 0; align-items: start; }
+/* Drag handle between the two columns (pointer, double-click to reset, arrow keys). */
+.col-splitter { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.col-splitter::before { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
+.col-splitter:hover::before, .col-splitter:focus-visible::before, .col-splitter.dragging::before { background: var(--necst-brand); }
+body.col-resizing { cursor: col-resize; user-select: none; }
+/* One vertical rhythm for every card and tab panel: 12px between blocks,
+   6px for a caption that belongs to the field just above it. */
+.main-grid wa-card::part(body), wa-tab-panel > div { display: flex; flex-direction: column; gap: 12px; }
+wa-tab-panel::part(base) { padding: 14px 0 0; }
+.main-grid wa-card > :not([slot]), wa-tab-panel > div > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.main-grid wa-card > .obs-full-path, wa-tab-panel > div > .limit-line, wa-tab-panel > div > small { margin-top: -6px !important; }
+/* Empty status/notice boxes must not add an extra gap. */
+.main-grid wa-card > div:empty, wa-tab-panel > div > div:empty { display: none; }
+.col { display: grid; gap: 16px; align-items: start; min-width: 0; }
+
+/* cards */
+wa-card.card {
+  --spacing: 16px;
+  --wa-panel-border-radius: var(--necst-radius-card);
+  --necst-card-border: var(--necst-border);
+  background: var(--necst-surface);
+  border-color: var(--necst-card-border);
+  box-shadow: none;
   min-width: 0;
 }
-.node-health-row .name { overflow-wrap: anywhere; word-break: break-word; color: var(--faint); }
-.node-health-note { color: var(--faint); overflow-wrap: anywhere; word-break: break-word; }
-.header-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
-.badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 3px 9px;
-  background: rgba(255,255,255,0.04);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.badge.ok { border-color: rgba(86,211,100,0.5); color: var(--ok); }
-.badge.warn { border-color: rgba(242,204,96,0.55); color: var(--warn); }
-.badge.bad { border-color: rgba(255,107,107,0.55); color: var(--bad); }
-.badge.info { border-color: rgba(122,162,255,0.55); color: var(--accent2); }
-.system-banner {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: rgba(17, 24, 44, 0.94);
-  box-shadow: 0 10px 28px var(--shadow);
-}
-.system-banner .main { min-width: 0; }
-.system-banner .label { font-size: 16px; font-weight: 900; letter-spacing: 0.02em; }
-.system-banner .detail { margin-top: 2px; color: var(--muted); font-size: 12px; }
-.system-banner .safe { color: var(--faint); font-size: 12px; text-align: right; }
-.system-banner.ready { border-color: rgba(86,211,100,0.40); }
-.system-banner.starting { border-color: rgba(122,162,255,0.65); background: rgba(31, 50, 91, 0.94); }
-.system-banner.running { border-color: rgba(242,204,96,0.75); background: rgba(73, 58, 20, 0.94); }
-.system-banner.attention { border-color: rgba(255,107,107,0.80); background: rgba(76, 31, 36, 0.96); }
-.card.op-starting { border-color: rgba(122,162,255,0.75); box-shadow: 0 0 0 2px rgba(122,162,255,0.13), 0 10px 28px var(--shadow); }
-.card.op-running { border-color: rgba(242,204,96,0.85); box-shadow: 0 0 0 2px rgba(242,204,96,0.17), 0 10px 28px var(--shadow); }
-.card.op-attention { border-color: rgba(255,107,107,0.85); box-shadow: 0 0 0 2px rgba(255,107,107,0.16), 0 10px 28px var(--shadow); }
-.card.op-running > .card-head, .card.op-running > .card-body { background: rgba(242,204,96,0.055); }
-.card.op-starting > .card-head, .card.op-starting > .card-body { background: rgba(122,162,255,0.050); }
-.card.op-attention > .card-head, .card.op-attention > .card-body { background: rgba(255,107,107,0.060); }
-.operation-subcard.op-running { border-color: rgba(242,204,96,0.85); }
-.operation-subcard.op-starting { border-color: rgba(122,162,255,0.75); }
-.operation-subcard.op-attention { border-color: rgba(255,107,107,0.85); }
-button.busy:not(:disabled) { border-color: rgba(242,204,96,0.85); background: #4b3a16; }
-button.pending:not(:disabled) { border-color: rgba(122,162,255,0.75); background: #203865; }
-.stop-button {
-  min-width: 126px;
-  min-height: 48px;
-  font-weight: 900;
-  color: #fff;
-  background: #aa2630;
-  border-color: #ff8991;
-  box-shadow: 0 0 0 2px rgba(255,107,107,0.15);
-}
-.stop-button:hover:not(:disabled) { background: #c12e39; border-color: #ffb0b5; }
-.page { padding: 14px 16px 24px; max-width: 1540px; margin: 0 auto; }
-.main-grid {
-  display: grid;
-  grid-template-columns: minmax(520px, 1.05fr) minmax(430px, 0.95fr);
-  gap: 14px;
-  align-items: start;
-}
-.side-stack {
-  display: grid;
-  gap: 14px;
-  align-items: start;
-}
-.card {
-  background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.01)), var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: 0 10px 28px var(--shadow);
-  overflow: hidden;
-}
-.card.sticky { position: sticky; top: 88px; }
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  align-items: center;
-  padding: 13px 14px 8px;
-  border-bottom: 1px solid rgba(40,50,74,0.8);
-}
-.card-head h2 { margin: 0; font-size: 16px; }
-.card-head .hint { color: var(--muted); font-size: 12px; }
-.card-body { padding: 14px; }
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-.field { margin-bottom: 11px; }
+wa-card.card::part(header) { padding: 12px 16px; border-color: var(--necst-border); }
+wa-card.card::part(body) { padding: 16px; }
+wa-card.op-starting { --necst-card-border: var(--necst-brand); }
+wa-card.op-running { --necst-card-border: var(--necst-warning-border); }
+wa-card.op-attention { --necst-card-border: var(--necst-danger-border); }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-width: 0; }
+.card-head .titles { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.card-head h2 { margin: 0; font-size: var(--necst-fs-title); font-weight: 600; }
+.card-head .hint { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.card-head .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.field { margin-bottom: 12px; min-width: 0; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row3 { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.primary { background: #1c3f86; border-color: #5e8fff; font-weight: 700; }
-.primary:hover:not(:disabled) { background: #2450a5; }
-.danger { background: #7a2027; border-color: #d35d68; font-weight: 700; }
-.secondary { background: #18213b; }
-.ghost { background: transparent; }
-button.selected:not(:disabled) { border-color: rgba(86,211,100,0.70); box-shadow: 0 0 0 2px rgba(86,211,100,0.12); }
-button.recovery-danger:not(:disabled) { background:#4d2730; border-color:rgba(255,107,107,0.72); color:#ffd9dd; font-weight:800; }
-button.recovery-danger:hover:not(:disabled) { background:#6b2b36; border-color:rgba(255,137,145,0.90); }
-.run-bar {
-  position: sticky;
-  top: 78px;
-  z-index: 8;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: center;
-  margin: -2px -2px 12px;
-  padding: 10px;
-  border: 1px solid rgba(122,162,255,0.28);
-  border-radius: 14px;
-  background: rgba(17, 24, 44, 0.96);
-  box-shadow: 0 8px 20px rgba(0,0,0,0.25);
-}
+.hint-text { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.stack { display: grid; gap: 12px; }
+.mono { font-family: var(--mono); }
+
+/* notices (JS sets className 'notice ok|warn|bad') */
+.notice { border-left: 3px solid var(--necst-border); padding: 6px 10px; margin: 8px 0; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); background: rgba(255,255,255,0.03); border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
+.notice.ok { border-left-color: var(--necst-success-text); color: var(--necst-success-text); }
+.notice.warn { border-left-color: var(--necst-warning-text); color: var(--necst-warning-text); }
+.notice.bad { border-left-color: var(--necst-danger); color: var(--necst-danger-text); }
+.callout-line { border-left: 3px solid var(--necst-brand); padding: 6px 10px; margin: 0 0 12px; background: var(--necst-brand-quiet); border-radius: 0 6px 6px 0; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.callout-line b { color: var(--necst-text); font-weight: 600; }
+
+/* observation */
+.run-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--necst-surface-2); margin-bottom: 12px; }
 .run-target { min-width: 0; }
-.run-target .name { color: var(--text); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-target .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
-.optional-checks { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; color: var(--muted); }
-.optional-checks .label { color: var(--faint); font-size: 12px; }
-.tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-.tab { padding: 7px 9px; border-radius: 999px; font-size: 13px; }
-.tab.active { background: #203865; border-color: var(--accent); color: #fff; }
-.panel { display: none; }
-.panel.active { display: block; }
-.notice {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 9px 10px;
-  margin: 10px 0;
-  background: rgba(255,255,255,0.035);
-  color: var(--muted);
-}
-.notice.ok { border-color: rgba(86,211,100,0.45); color: var(--ok); }
-.notice.warn { border-color: rgba(242,204,96,0.5); color: var(--warn); }
-.notice.bad { border-color: rgba(255,107,107,0.5); color: var(--bad); }
-.compact-list { display: grid; gap: 6px; }
-.kv { display: grid; grid-template-columns: 142px 1fr; gap: 8px; color: var(--muted); }
-.kv b { color: var(--text); font-weight: 600; }
-.log {
-  height: 260px;
-  overflow: auto;
-  padding: 10px;
-  background: #080d1b;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-.log-entry { padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); }
-.log-entry .time { color: var(--faint); }
-.log-entry .ok { color: var(--ok); }
-.log-entry .bad { color: var(--bad); }
-.runtime-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px; align-items:start; }
-.runtime-grid.advanced { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.runtime-card { border:1px solid var(--line); border-radius:12px; padding:12px; background:rgba(255,255,255,0.025); min-width:0; }
-.runtime-card h3 { margin:0 0 5px; font-size:13px; color:var(--accent2); }
-.runtime-card .card-hint { margin:0 0 9px; color:var(--faint); font-size:12px; line-height:1.35; }
-.runtime-card.wide { grid-column: span 2; }
-.runtime-card.history { border-color:rgba(86,211,100,0.28); }
-.runtime-card.recovery { border-color:rgba(242,204,96,0.32); }
-.recovery-warning { border:1px solid rgba(242,204,96,0.46); border-radius:10px; padding:9px 10px; background:rgba(242,204,96,0.075); color:var(--warn); line-height:1.38; }
-.recovery-warning b { color:var(--warn); }
-.recovery-muted { color:var(--faint); font-size:11px; line-height:1.35; }
-.runtime-card.logs { border-color:rgba(122,162,255,0.25); }
-.runtime-list { display:grid; gap:6px; font-size:12px; color:var(--muted); min-width:0; }
-.runtime-list b { color:var(--text); font-weight:600; }
-.runtime-subtitle { margin: 10px 0 4px; color:var(--faint); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
-.process-row { border-top:1px dashed rgba(255,255,255,0.10); padding-top:7px; margin-top:7px; color:var(--muted); }
-.process-row:first-child { border-top:0; margin-top:0; padding-top:0; }
-.process-row .process-title { display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:var(--text); font-weight:700; }
-.process-row .process-meta { margin-top:2px; color:var(--faint); font-size:11px; }
-.process-row .process-log-paths { margin-top:4px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; word-break:break-word; white-space:normal; }
-.process-row button { margin-top:6px; padding:5px 8px; font-size:12px; }
-.mini-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-.path-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
-.path-text.ltr { direction:ltr; }
-.path-text.wrap, .runtime-path { direction:ltr; text-align:left; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; word-break:break-word; line-height:1.35; }
-.runtime-path b, .path-text.wrap b { overflow-wrap:anywhere; word-break:break-word; }
-@media (max-width: 980px) { .runtime-card.wide { grid-column: auto; } .runtime-grid.advanced { grid-template-columns: 1fr; } }
-.copy-path-text { direction:ltr; text-align:left; user-select:text; }
-.obs-output-dir {
-  display: none;
-  margin: 8px 0 12px;
-  padding: 10px;
-  border: 1px solid rgba(86,211,100,0.45);
-  border-radius: 12px;
-  background: rgba(86,211,100,0.08);
-}
+.run-target .name { font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-target .sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-actions { display: flex; gap: 8px; align-items: center; }
+#startObs::part(label)::before { content: "\25B6"; font-size: 11px; margin-right: 8px; }
+.obs-file-line { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+.obs-full-path { color: var(--necst-text-quiet); font-family: var(--mono); font-size: var(--necst-fs-label); overflow-x: auto; white-space: nowrap; }
+.obs-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
+.obs-check-row .grow { flex: 1 1 auto; }
+.obs-output-dir { display: none; margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--necst-border); border-radius: 8px; background: var(--necst-field); }
 .obs-output-dir.visible { display: block; }
-.obs-output-dir .output-title { color: var(--ok); font-weight: 800; margin-bottom: 6px; }
-.obs-output-dir .output-path-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-.obs-output-dir code {
-  display: block;
-  overflow-x: auto;
-  white-space: nowrap;
-  padding: 7px 8px;
-  border: 1px solid rgba(86,211,100,0.25);
-  border-radius: 9px;
-  background: rgba(0,0,0,0.22);
-  color: var(--text);
+.obs-output-dir .output-path-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.obs-output-dir .output-title { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); white-space: nowrap; }
+.obs-output-dir code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--necst-fs-value); color: var(--necst-text); }
+.obs-output-dir .output-meta { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); margin-top: 4px; overflow-wrap: anywhere; }
+.obs-output-dir .output-meta code { font-size: var(--necst-fs-label); color: var(--necst-text); }
+.recovery-box { margin: 0 0 12px; }
+.recovery-box .recovery-title { color: var(--necst-danger-text); font-weight: 600; margin-bottom: 8px; display: block; }
+.recovery-box .actions .hint-text { font-size: var(--necst-fs-label); }
+.advanced-toggle { margin-top: 12px; }
+#obsFile { width: 100%; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+#obsFile::file-selector-button { background: var(--necst-surface-2); color: var(--necst-text); border: 1px solid var(--necst-border); border-radius: 6px; padding: 6px 12px; margin-right: 10px; font: inherit; cursor: pointer; }
+.native-field { display: grid; gap: 4px; margin-bottom: 12px; }
+.native-field label { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+input.native, select.native, input[type="text"].native {
+  width: 100%; height: 36px; padding: 0 12px; font: inherit; font-size: var(--necst-fs-value);
+  color: var(--necst-text); background: var(--necst-field); border: 1px solid var(--necst-border); border-radius: var(--necst-radius-control);
 }
-.obs-output-dir .output-meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
-.obs-output-dir .output-meta b { color: var(--text); }
-.obs-output-dir .output-meta code { display:inline; padding:0; border:0; background:transparent; color:var(--text); white-space:normal; }
-.progress-status-line { margin-top: 6px; color: var(--muted); font-size: 12px; }
-.progress-status-line.ok { color: var(--ok); }
-.progress-status-line.warn { color: var(--warn); }
-.progress-status-line.bad { color: var(--bad); }
-.log-browser-text { max-height:260px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#080d1b; border:1px solid var(--line); border-radius:10px; padding:8px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; color:var(--muted); }
-.log-choice { display:block; width:100%; text-align:left; margin-top:5px; padding:6px 8px; font-size:12px; }
-.log-choice.latest { border-color:rgba(86,211,100,0.45); }
-.log-choice .log-choice-title { display:block; color:var(--text); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.log-choice .log-choice-sub { display:block; color:var(--faint); font-size:11px; overflow-wrap:anywhere; word-break:break-word; white-space:normal; margin-top:2px; }
-.warning-list { color:var(--warn); }
-details {
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 8px 10px;
-  background: rgba(255,255,255,0.02);
-}
-summary { cursor: pointer; color: var(--muted); }
+input.native:focus, select.native:focus { outline: 2px solid var(--necst-brand); outline-offset: 0; }
+.invalid { border-color: var(--necst-danger) !important; }
+.valid { border-color: var(--necst-success-text) !important; }
 
-.file-chooser-card {
-  border: 1px solid rgba(122,162,255,0.24);
-  border-radius: 14px;
-  padding: 10px;
-  margin: 10px 0 12px;
-  background: rgba(255,255,255,0.018);
-}
-.file-chooser-toolbar {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.file-chooser-toolbar button { padding: 6px 9px; font-size: 12px; }
-.file-chooser-path {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  align-items: end;
-  margin-bottom: 8px;
-}
-.server-file-browser {
-  height: 210px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #080d1b;
-  padding: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-.file-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  width: 100%;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  padding: 6px 8px;
-  cursor: pointer;
-}
-.file-row:hover, .file-row:focus { background: rgba(122,162,255,0.14); outline: none; }
-.file-row.directory .file-name { color: var(--accent2); font-weight: 700; }
-.file-row.file .file-name { color: var(--text); }
+/* manual control */
+.encoders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 8px; }
+.enc-label { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.enc-value { font-size: var(--necst-fs-big); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kv-list { display: grid; gap: 4px; margin: 8px 0 14px; }
+.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; color: var(--necst-text-quiet); font-size: var(--necst-fs-value); }
+.kv b { color: var(--necst-text); font-weight: 400; overflow-wrap: anywhere; }
+.kv b.bad { color: var(--necst-danger-text); }
+.kv b.warn { color: var(--necst-warning-text); }
+wa-tab-group { --indicator-color: var(--necst-brand-text); --track-color: var(--necst-border); --track-width: 1px; }
+wa-tab { font-size: var(--necst-fs-value); }
+wa-tab::part(base) { padding: 0.7em 1em; }
+wa-tab-panel { --padding: 14px 0 0; }
+.limit-line { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.remote-summary { display: inline-flex; align-items: center; gap: 12px; }
+.subgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.row > *, .row3 > *, .subgrid > *, .obs-file-line > * { min-width: 0; }
+.subcard { border: 1px solid var(--necst-border); border-radius: 10px; padding: 12px; background: var(--necst-field); min-width: 0; }
+.subcard h3 { margin: 0 0 8px; font-size: var(--necst-fs-value); font-weight: 600; }
+.subcard.op-running { border-color: var(--necst-warning-border); }
+.subcard.op-starting { border-color: var(--necst-brand); }
+.subcard.op-attention { border-color: var(--necst-danger-border); }
+
+/* observation log */
+.obslog-current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; }
+.obslog-current .file { font-size: var(--necst-fs-value); font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.obslog-current .started { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.obslog-current .spacer { flex: 1 1 auto; }
+.obslog-help-text { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--necst-brand-quiet); color: var(--necst-text-quiet); font-size: var(--necst-fs-label); white-space: pre-line; }
+.obslog-users { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; margin: 12px 0 8px; }
+.obslog-last { margin-top: 8px; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); overflow-wrap: anywhere; }
+.obslog-warning { color: var(--necst-warning-text); font-size: var(--necst-fs-label); margin-top: 4px; }
+.obslog-recent { max-height: 220px; overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; max-width: 100%; margin-top: 4px; }
+.obslog-recent table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: var(--necst-fs-label); }
+.obslog-recent th, .obslog-recent td { padding: 5px 8px; border-bottom: 1px solid var(--necst-border); text-align: left; vertical-align: top; white-space: nowrap; }
+.obslog-recent th { color: var(--necst-text-quiet); font-weight: 600; background: var(--necst-surface-2); position: sticky; top: 0; }
+.obslog-recent td:nth-child(4), .obslog-recent td:nth-child(7) { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.help-button::part(base) { border-radius: 50%; width: 32px; padding: 0; }
+.help-button { --wa-form-control-padding-inline: 0; }
+.file-empty { color: var(--necst-text-quiet); padding: 12px; }
+
+/* operation log */
+.log { max-height: 300px; overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; background: var(--necst-field); }
+.log-row { display: grid; grid-template-columns: 76px 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 12px; font-size: var(--necst-fs-value); }
+.log-row:nth-child(even) { background: rgba(255,255,255,0.025); }
+.log-row .time { color: var(--necst-text-quiet); font-family: var(--mono); font-size: var(--necst-fs-body); }
+.log-row .msg { overflow-wrap: anywhere; }
+.log-row.is-warn .msg { color: var(--necst-warning-text); }
+.log-row.is-bad .msg { color: var(--necst-danger-text); }
+.log-empty { padding: 12px; color: var(--necst-text-quiet); }
+
+/* runtime */
+.rt-section { margin: 0 0 14px; }
+.rt-section h3 { margin: 0 0 6px; font-size: var(--necst-fs-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--necst-text-quiet); }
+.rt-list { display: grid; gap: 3px; }
+.rt-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; font-size: var(--necst-fs-value); }
+.rt-row > span:first-child { color: var(--necst-text-quiet); }
+.rt-row b { font-weight: 400; overflow-wrap: anywhere; word-break: break-word; }
+.rt-warnings { color: var(--necst-warning-text); font-size: var(--necst-fs-body); }
+.runtime-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+.runtime-card { border: 1px solid var(--necst-border); border-radius: 10px; padding: 12px; background: var(--necst-field); min-width: 0; }
+.runtime-card h3 { margin: 0 0 4px; font-size: var(--necst-fs-value); font-weight: 600; color: var(--necst-brand-text); }
+.runtime-card .card-hint { margin: 0 0 8px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); line-height: 1.35; }
+.runtime-card.wide { grid-column: 1 / -1; }
+.runtime-card.recovery { border-color: var(--necst-warning-border); }
+.runtime-list { display: grid; gap: 6px; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); min-width: 0; }
+.runtime-list b { color: var(--necst-text); font-weight: 500; overflow-wrap: anywhere; }
+.recovery-muted { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); line-height: 1.35; }
+.mini-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.process-row { border-top: 1px dashed var(--necst-border); padding-top: 8px; margin-top: 8px; color: var(--necst-text-quiet); }
+.process-row:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.process-row .process-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--necst-text); font-weight: 600; }
+.process-row .process-meta { margin-top: 2px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.process-row .process-log-paths { margin-top: 4px; font-size: var(--necst-fs-label); overflow-wrap: anywhere; }
+.process-row wa-button { margin-top: 8px; }
+.runtime-path { overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
+.log-browser-text { max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--necst-page); border: 1px solid var(--necst-border); border-radius: 8px; padding: 8px; font-family: var(--mono); font-size: var(--necst-fs-label); color: var(--necst-text-quiet); }
+.log-choice { display: block; width: 100%; height: auto; min-height: 0; text-align: left; margin-top: 6px; padding: 8px 10px; font: inherit; font-size: var(--necst-fs-body); color: var(--necst-text); background: var(--necst-surface-2); border: 1px solid var(--necst-border); border-radius: 6px; cursor: pointer; }
+.log-choice:hover { border-color: var(--necst-brand); }
+.log-choice.latest { border-color: var(--necst-success-text); }
+.log-choice .log-choice-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-choice .log-choice-sub { display: block; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); overflow-wrap: anywhere; margin-top: 2px; }
+.ok { color: var(--necst-success-text); }
+.warn { color: var(--necst-warning-text); }
+.bad { color: var(--necst-danger-text); }
+
+/* NTP offsets */
+.ntp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.ntp-tile { border-radius: 8px; background: var(--necst-surface-2); padding: 8px 12px; min-width: 0; }
+.ntp-tile .n { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); overflow-wrap: anywhere; }
+.ntp-tile .v { font-weight: 700; font-size: var(--necst-fs-value); font-variant-numeric: tabular-nums; }
+.ntp-tile.warn { background: var(--necst-warning-quiet); } .ntp-tile.warn .v { color: var(--necst-warning-text); }
+.ntp-tile.bad { background: var(--necst-danger-quiet); } .ntp-tile.bad .v { color: var(--necst-danger-text); }
+
+/* launcher failure */
+#launcherFailureBanner .failure-title { color: var(--necst-danger-text); font-weight: 600; }
+#launcherFailureBanner .failure-summary { margin-top: 2px; font-size: var(--necst-fs-value); overflow-wrap: anywhere; }
+#launcherFailureBanner .failure-meta { margin-top: 4px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); overflow-wrap: anywhere; }
+#launcherFailureBanner .failure-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+#launcherFailureBanner pre { margin: 10px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; border: 1px solid var(--necst-danger-border); border-radius: 8px; padding: 8px; background: rgba(0,0,0,0.25); color: var(--necst-text); font-size: var(--necst-fs-label); }
+
+/* file chooser dialog */
+wa-dialog.obs-chooser { --width: min(980px, calc(100vw - 32px)); --body-spacing: 14px; --header-spacing: 14px; --footer-spacing: 12px; }
+wa-dialog.obs-chooser::part(dialog) { background: var(--necst-surface); border: 1px solid var(--necst-border); border-radius: var(--necst-radius-card); }
+wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
+.file-chooser-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.file-chooser-toolbar select { flex: 1 1 260px; min-width: 180px; width: auto; }
+.file-chooser-path { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-bottom: 10px; }
+.server-file-browser { height: 300px; overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; background: var(--necst-field); padding: 4px; font-family: var(--mono); font-size: var(--necst-fs-body); }
+.file-row { height: auto; min-height: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; border: 0; border-radius: 6px; background: transparent; color: var(--necst-text); text-align: left; padding: 6px 8px; cursor: pointer; font: inherit; }
+.file-row:hover, .file-row:focus { background: var(--necst-brand-quiet); outline: none; }
+.file-row.directory .file-name { color: var(--necst-brand-text); font-weight: 600; }
 .file-row .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-row .file-meta { color: var(--faint); font-size: 11px; white-space: nowrap; }
-.file-row.selected { background: rgba(86,211,100,0.12); box-shadow: inset 0 0 0 1px rgba(86,211,100,0.28); }
-.file-empty { color: var(--muted); padding: 12px; }
+.file-row .file-meta { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); white-space: nowrap; }
+.file-row.selected { background: var(--necst-success-quiet); box-shadow: inset 0 0 0 1px var(--necst-success-text); }
+.dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
 
-.obs-main-row {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-}
-.obs-file-field { min-width: 0; }
-.obs-file-line {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto auto;
-  gap: 8px;
-  align-items: center;
-}
-.obs-full-path {
-  direction: ltr;
-  text-align: left;
-  white-space: nowrap;
-  overflow-x: auto;
-  text-overflow: clip;
-}
-.path-edit-details { margin-top: 4px; }
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(6px);
-}
-.modal-backdrop.open { display: flex; }
-.modal-card {
-  width: min(980px, calc(100vw - 32px));
-  max-height: calc(100vh - 42px);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
-  box-shadow: 0 24px 60px rgba(0,0,0,0.55);
-  overflow: hidden;
-}
-.modal-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(255,255,255,0.03);
-}
-.modal-head h3 { margin: 0; font-size: 16px; }
-.modal-head .hint { color: var(--muted); font-size: 12px; }
-.modal-card .file-chooser-card {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(240px, 1fr) auto;
-  min-height: 0;
-}
-.modal-card .server-file-browser {
-  height: auto;
-  min-height: 260px;
-  max-height: 58vh;
-}
-.file-chooser-toolbar select {
-  flex: 1 1 260px;
-  min-width: 180px;
-}
-.chooser-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
+.page-foot { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); padding-top: 4px; }
+
+@media (max-width: 1050px) {
+  .authority { text-align: left; }
+  .page { padding: 14px; }
+  .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .main-grid { grid-template-columns: 1fr; gap: 16px; }
+  .col-splitter { display: none; }
+  .row, .row3, .subgrid, .encoders { grid-template-columns: 1fr; }
+  .encoders { grid-template-columns: 1fr 1fr; }
+  .run-bar { grid-template-columns: 1fr; }
+  .obs-file-line { grid-template-columns: 1fr 1fr; }
+  .obs-file-line > wa-select, .obs-file-line > wa-input { grid-column: 1 / -1; }
+  .obslog-users { grid-template-columns: 1fr; }
+  .kv, .rt-row { grid-template-columns: 1fr; gap: 0; }
+  .node-health-row { grid-template-columns: 56px 1fr; }
+  .node-health-row .name { grid-column: 1 / -1; }
+  .log-row { grid-template-columns: 70px 60px minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .obs-output-dir .output-path-row { grid-template-columns: 1fr; }
-  .obs-file-line { grid-template-columns: 1fr; }
-  .modal-backdrop { padding: 8px; }
-  .modal-card { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
-  .chooser-footer { align-items: stretch; flex-direction: column; }
-}
-
-
-.callout {
-  display: grid;
-  gap: 4px;
-  border-left: 3px solid var(--accent);
-  padding: 8px 10px;
-  margin-bottom: 10px;
-  background: rgba(122,162,255,0.08);
-  color: var(--muted);
-}
-.callout b { color: var(--text); }
-.invalid { border-color: var(--bad) !important; }
-.valid { border-color: rgba(86,211,100,0.8) !important; }
-
-.launcher-failure {
-  margin: 10px 0 0;
-  border: 1px solid rgba(255,91,110,0.45);
-  border-radius: 14px;
-  background: rgba(255,91,110,0.08);
-  padding: 10px 12px;
-  box-shadow: 0 10px 26px rgba(0,0,0,0.13);
-}
-.launcher-failure .failure-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-}
-.launcher-failure .failure-title { color: var(--bad); font-weight: 800; letter-spacing: 0.01em; }
-.launcher-failure .failure-summary { margin-top: 3px; color: var(--text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.launcher-failure .failure-meta { margin-top: 3px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.launcher-failure .failure-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
-.launcher-failure pre {
-  margin: 9px 0 0;
-  max-height: 260px;
-  overflow: auto;
-  white-space: pre-wrap;
-  border: 1px solid rgba(255,91,110,0.25);
-  border-radius: 10px;
-  padding: 8px;
-  background: rgba(0,0,0,0.22);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.obslog-card {
-  margin: 12px 0 0;
-  border-radius: 14px;
-  background: rgba(9, 15, 30, 0.58);
-  box-shadow: none;
-}
-.obslog-card .card-head { padding: 8px 10px 6px; }
-.obslog-card .card-body { padding: 8px 10px 10px; }
-.obslog-card h2 { font-size: 15px; }
-.obslog-card .compact-hint { font-size: 11px; color: var(--muted); }
-.obslog-head { align-items: center; }
-.obslog-card .mini-label {
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.obslog-card .obslog-current-row {
-  display: grid;
-  grid-template-columns: auto minmax(280px, 1fr) auto auto;
-  gap: 7px;
-  align-items: center;
-  min-width: 0;
-  margin-bottom: 3px;
-}
-.obslog-card .obslog-current-row code {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 5px 7px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(0,0,0,0.18);
-  font-size: 12px;
-}
-.obslog-card .obslog-file-meta-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 7px;
-  align-items: center;
-  margin: 0 0 7px;
-  padding-left: 0;
-}
-.obslog-card .obslog-created {
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.obslog-card .obslog-settings-row,
-.obslog-card .obslog-custom-row,
-.obslog-card .obslog-comment-row {
-  display: grid;
-  gap: 7px;
-  align-items: end;
-  margin-bottom: 7px;
-}
-.obslog-card .obslog-settings-row {
-  grid-template-columns: 130px 180px minmax(190px, auto);
-  justify-content: start;
-}
-.obslog-card .obslog-custom-row {
-  grid-template-columns: auto minmax(220px, 1fr) auto;
-  align-items: center;
-}
-.obslog-card .obslog-comment-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-.obslog-card .mini-field {
-  display: grid;
-  gap: 3px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.obslog-card label { color: var(--muted); font-size: 11px; }
-.obslog-card input { padding: 6px 8px; font-size: 12px; }
-.obslog-card .obslog-last {
-  margin-top: 5px;
-  color: var(--muted);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.obslog-card .obslog-recent-details {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.obslog-card .obslog-recent {
-  max-height: 180px;
-  overflow: auto;
-  margin-top: 7px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  max-width: 100%;
-}
-.obslog-card table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; }
-.obslog-card th, .obslog-card td { padding: 5px 7px; border-bottom: 1px solid rgba(40,50,74,0.6); text-align: left; vertical-align: top; white-space: nowrap; }
-.obslog-card th { color: var(--muted); font-weight: 600; background: rgba(255,255,255,0.025); position: sticky; top: 0; }
-.obslog-card td:nth-child(4), .obslog-card td:nth-child(7) { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.obslog-card .obslog-warning { color: var(--warn); font-size: 11px; margin-top: 5px; }
-.obslog-card .obslog-help-button {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  padding: 0;
-  justify-content: center;
-}
-.obslog-card .obslog-help-text {
-  margin: 3px 0 7px;
-  padding: 7px 9px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(122,162,255,0.07);
-  color: var(--muted);
-  font-size: 11px;
-  white-space: pre-line;
-}
-@media (max-width: 1050px) {
-  .obslog-card .obslog-current-row,
-  .obslog-card .obslog-file-meta-row,
-  .obslog-card .obslog-settings-row,
-  .obslog-card .obslog-custom-row,
-  .obslog-card .obslog-comment-row { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 1050px) {
-  .header-inner { grid-template-columns: 1fr; }
-  .main-grid { grid-template-columns: 1fr; }
-  .card.sticky { position: static; }
-  .run-bar { position: static; grid-template-columns: 1fr; }
-  .run-actions { justify-content: stretch; flex-wrap: wrap; }
-  .run-actions button { flex: 1 1 180px; }
-  .launcher-failure .failure-row { grid-template-columns: 1fr; }
-  .launcher-failure .failure-actions { justify-content: flex-start; }
-  .row, .row3 { grid-template-columns: 1fr; }
-  .stop-button { width: 100%; }
+  .obs-output-dir .output-path-row { flex-wrap: wrap; }
+  .dialog-footer { flex-direction: column; align-items: stretch; }
 }
 </style>
 </head>
 <body>
-<header class="header">
-  <div class="header-inner">
-    <div class="header-main">
-      <div class="title">
-        <h1>NECST Operator Console Demo</h1>
-        <span class="subtitle">standalone layout preview / no ROS / no telescope command</span>
+<header class="appbar necst-appbar" id="consoleHeader" data-accent="warning">
+  <div class="necst-appbar-inner">
+    <a class="necst-brand" href="/" title="NECST Operator Console">
+      <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Operator Console</span><span class="necst-site" id="telescopeLabel">site: &ndash;</span></span>
+    </a>
+    <nav class="necst-seg" aria-label="Pages">
+      <span aria-current="page">Console</span>
+      <wa-button id="openProgress" appearance="plain" title="Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.">Progress &#8599;</wa-button>
+    </nav>
+    <wa-badge id="modeBadge" variant="warning" pill>LIVE</wa-badge>
+    <span class="necst-appbar-spacer"></span>
+    <div class="necst-pill auth-pill" title="Authority is needed for start / move / calibration actions. STOP and ABORT never need it.">
+      <div class="authority">
+        <div class="auth-main" id="authorityText">Authority: free</div>
+        <small>STOP / ABORT never need it</small>
       </div>
-      <div class="status-line" id="statusBadges"></div>
+      <wa-button id="authorityButton" variant="brand" appearance="accent" size="s">Acquire authority</wa-button>
     </div>
-    <div class="header-actions">
-      <button id="openProgress" class="secondary" title="Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.">Launch progress monitor</button>
-      <button id="authorityButton" class="secondary">Acquire authority</button>
-      <button id="stopButton" class="stop-button">STOP</button>
+    <span class="necst-vsep" aria-hidden="true"></span>
+    <div class="appbar-actions safety-actions">
+      <wa-button id="abortObs" variant="danger" appearance="outlined" title="Abort a running observation sequence and request recorder/gate/progress cleanup. Safety action: kept clickable even if status has not yet detected observing.">ABORT observation</wa-button>
+      <wa-button id="stopButton" variant="danger" appearance="accent" title="Stop antenna motion immediately. Safety action: always clickable.">STOP antenna</wa-button>
     </div>
-    <details class="node-health" id="nodeHealthBox" hidden>
-      <summary id="nodeHealthSummary">ROS node health</summary>
-      <div class="node-health-details" id="nodeHealthDetails"></div>
-    </details>
   </div>
 </header>
 <main class="page">
-  <div class="system-banner ready" id="systemBanner" role="status" aria-live="polite">
-    <div class="main">
-      <div class="label" id="systemStateLabel">READY</div>
-      <div class="detail" id="systemStateDetail">No observation, mount move, or calibration is currently confirmed.</div>
-    </div>
-    <div class="safe">STOP and ABORT remain available.</div>
-  </div>
-  <div class="launcher-failure" id="launcherFailureBanner" hidden aria-live="polite">
-    <div class="failure-row">
-      <div>
-        <div class="failure-title" id="launcherFailureTitle">Last launcher error</div>
-        <div class="failure-summary" id="launcherFailureSummary"></div>
-        <div class="failure-meta" id="launcherFailureMeta"></div>
-      </div>
-      <div class="failure-actions">
-        <button id="launcherFailureStderr" class="secondary compact" type="button">Show stderr</button>
-        <button id="launcherFailureStdout" class="secondary compact" type="button">Show stdout</button>
-        <button id="launcherFailureCopy" class="secondary compact" type="button">Copy summary</button>
-        <button id="launcherFailureClear" class="secondary compact" type="button" title="Hide only this displayed error summary. Logs and CSV records are kept.">Clear</button>
-      </div>
+  <wa-callout id="modeCallout" class="mode-callout" variant="warning">
+    <span class="dot" aria-hidden="true"></span>
+    <strong id="modeCalloutTitle">Live mode</strong>
+    <span id="modeCalloutText">Live writes enabled &mdash; mount, chopper, recorder and SG commands go to hardware. Dry-run shows a blue callout; guarded locks start buttons.</span>
+  </wa-callout>
+
+  <wa-callout id="launcherFailureBanner" variant="danger" hidden aria-live="polite">
+    <div class="failure-title"><span class="dot" aria-hidden="true"></span> <span id="launcherFailureTitle">Last launcher error</span></div>
+    <div class="failure-summary" id="launcherFailureSummary"></div>
+    <div class="failure-meta" id="launcherFailureMeta"></div>
+    <div class="failure-actions">
+      <wa-button id="launcherFailureStderr" variant="neutral" appearance="filled-outlined" class="compact" type="button">Show stderr</wa-button>
+      <wa-button id="launcherFailureStdout" variant="neutral" appearance="filled-outlined" class="compact" type="button">Show stdout</wa-button>
+      <wa-button id="launcherFailureCopy" variant="neutral" appearance="filled-outlined" class="compact" type="button">Copy summary</wa-button>
+      <wa-button id="launcherFailureClear" variant="brand" appearance="plain" class="compact" type="button" title="Hide only this displayed error summary. Logs and CSV records are kept.">Clear</wa-button>
     </div>
     <pre id="launcherFailureText" hidden></pre>
-  </div>
-  <div class="main-grid">
-    <section class="card" id="observationCard">
-      <div class="card-head">
-        <div>
-          <h2>Observation setup and start</h2>
-          <div class="hint">Choose the obs file and start. Check and Dry run are optional pre-start checks.</div>
+  </wa-callout>
+
+  <section class="tiles" aria-label="Console status">
+    <div class="tile ready" id="systemBanner" role="status" aria-live="polite">
+      <div class="tile-head"><span>System</span><wa-badge id="systemBadge" variant="success" pill>OK</wa-badge></div>
+      <div class="tile-value sentence" id="systemStateLabel">READY</div>
+      <div class="tile-sub" id="systemStateDetail">No observation, mount move, or calibration is currently confirmed.</div>
+    </div>
+    <div class="tile" id="motionTile">
+      <div class="tile-head"><span>Motion</span></div>
+      <div class="tile-value sentence" id="motionSummary">idle</div>
+      <div class="tile-sub">Task: <span id="taskSummary">none</span><span id="motionAgeText"></span></div>
+    </div>
+    <div class="tile dim" id="obsTile">
+      <div class="tile-head"><span>Observation</span></div>
+      <div class="tile-value" id="obsTileValue">None</div>
+      <div class="tile-sub" id="obsTileSub">No observation recorded</div>
+      <wa-button id="copyObsTileDir" variant="brand" appearance="plain" class="link" type="button" title="Copy the record directory name for analysis notebooks." hidden>Copy</wa-button>
+    </div>
+    <div class="tile" id="launcherTile">
+      <div class="tile-head"><span>Launchers</span></div>
+      <div class="tile-value" id="launcherTileValue">0 active</div>
+      <div class="tile-sub" id="launcherTileSub">0 console warnings</div>
+    </div>
+    <div class="tile" id="healthTile">
+      <div class="tile-head"><span>Health</span><wa-badge id="healthBadge" variant="neutral" pill>&hellip;</wa-badge></div>
+      <div class="tile-value" id="healthTileValue">checking</div>
+      <div class="tile-sub" id="healthTileSub">nodes &middot; telemetry &middot; progress &middot; NTP</div>
+    </div>
+  </section>
+
+  <wa-details id="nodeHealthBox" class="health-strip" hidden>
+    <div slot="summary" class="strip" id="nodeHealthSummary">
+      <span class="strip-item" id="stripRos"><wa-badge variant="neutral" pill>ROS nodes</wa-badge><span class="strip-text">checking&hellip;</span></span>
+      <span class="strip-item" id="stripTelemetry"></span>
+      <span class="strip-item" id="stripProgress"></span>
+      <span class="strip-item" id="stripNtp"></span>
+      <span class="strip-item" id="statusBadges"></span>
+    </div>
+    <div class="node-health-details" id="nodeHealthDetails"></div>
+  </wa-details>
+
+  <div class="main-grid" id="mainGrid">
+    <div class="col">
+      <wa-card class="card" id="observationCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>Observation</h2></div>
+          <div class="head-right"><wa-badge id="obsStateBadge" variant="neutral" pill>Idle</wa-badge></div>
         </div>
-        <span class="badge info" id="obsStateBadge">Idle</span>
-      </div>
-      <div class="card-body">
+
+        <wa-callout id="obsRecoveryBox" class="recovery-box" variant="danger" hidden>
+          <span class="recovery-title" id="obsRecoveryText">Observation launcher needs recovery. Confirm the telescope and recorder are safe, then recover:</span>
+          <div class="actions">
+            <wa-button id="terminateObsLauncherQuick" variant="danger" appearance="accent" class="recovery-danger" type="button" disabled title="Force-kill only the local observation launcher started by this console. Use only after Abort does not return and hardware is already confirmed safe.">Force-kill obs launcher</wa-button>
+            <wa-button id="clearStaleObs" variant="neutral" appearance="filled-outlined" type="button" disabled title="Recover the console from stale progress state after confirming the telescope/recorder are safe. This archives only current progress pointer files; it does not send hardware commands or delete data.">Clear stale state</wa-button>
+            <span class="hint-text">Does not send STOP &middot; telescope is already stopped</span>
+          </div>
+        </wa-callout>
+
         <div class="run-bar">
           <div class="run-target">
             <div class="name" id="runBarTitle">No obs file selected</div>
             <div class="sub" id="runBarSub">Set the NECST-side directory and filename. Start will run server-side validation before any simulated command.</div>
           </div>
           <div class="run-actions">
-            <button id="startObs" class="primary large" disabled title="Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.">Start observation</button>
-            <button id="abortObs" class="danger large" title="Abort a running observation sequence and request recorder/gate/progress cleanup. Safety action: kept clickable even if status has not yet detected observing.">ABORT observation</button>
-            <button id="terminateObsLauncherQuick" class="recovery-danger compact" type="button" disabled title="Force-kill only the local observation launcher started by this console. Use only after Abort does not return and hardware is already confirmed safe.">Force-kill local launcher</button>
-            <button id="clearStaleObs" class="secondary compact" type="button" disabled title="Recover the console from stale progress state after confirming the telescope/recorder are safe. This archives only current progress pointer files; it does not send hardware commands or delete data.">Clear stale state</button>
+            <wa-button id="startObs" variant="brand" appearance="accent" disabled title="Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.">Start observation</wa-button>
           </div>
         </div>
+        <div class="notice warn" id="antennaMotionNotice" hidden></div>
+        <p class="hint-text" style="margin:0 0 12px">Start needs authority and always runs server-side validation. Check and Dry run are optional and never change hardware state.</p>
+
+        <div class="obs-file-line">
+          <wa-select id="obsMode" label="Mode" value="otf" title="Observation modes supported by the obs-file launcher. RSky and SkyDip are calibration actions, not observation modes.">
+            <wa-option value="otf">OTF</wa-option>
+            <wa-option value="psw">PSW</wa-option>
+            <wa-option value="grid">Grid</wa-option>
+            <wa-option value="radio_pointing">Radio Pointing</wa-option>
+          </wa-select>
+          <wa-input value="" id="obsPath" label="Obs file on NECST side" readonly placeholder="choose an obs file" title="Read-only computed NECST-side path used by Start observation."></wa-input>
+          <wa-button id="openObsChooser" variant="neutral" appearance="filled-outlined" type="button" title="Open the NECST-side file chooser in a dialog.">Browse...</wa-button>
+          <wa-button id="previewCurrentObs" variant="neutral" appearance="filled-outlined" type="button" title="Preview the file currently shown in Obs file on NECST side.">Preview</wa-button>
+        </div>
+        <div id="obsPathFull" class="obs-full-path" title="Full NECST-side path used by Preview, Check, Dry run, and Start.">No obs file selected</div>
+
+        <div class="obs-check-row" title="Optional checks. They never move the telescope, move the chopper, start recording, open gates, or apply SG settings.">
+          <wa-button id="checkObs" variant="neutral" appearance="filled-outlined" title="Static obs-file check only: path/name, extension, mode, channel override, and defaults that would be applied. No hardware state changes.">Check</wa-button>
+          <wa-button id="dryRunObs" variant="neutral" appearance="filled-outlined" disabled title="Build a simulated execution plan. No mount/chopper/recording/gate/SG apply commands are sent.">Dry run</wa-button>
+          <span class="grow"></span>
+        </div>
+        <div id="obsValidation" class="notice">Choose a NECST-side obs file or enter a NECST-side path.</div>
+
+        <wa-details class="advanced-toggle" summary="Advanced" id="obsAdvanced">
+          <div class="stack">
+            <div class="row">
+              <div class="native-field">
+                <label for="recentDir" title="Directory on the NECST-side filesystem. This is editable; selecting a file fills it automatically.">Obs directory on NECST side</label>
+                <input id="recentDir" class="native" list="recentDirList" placeholder="/path/on/NECST/side" title="Directory used to construct the run path. This is a NECST-side path, not the browser PC path.">
+                <datalist id="recentDirList"></datalist>
+                <small>NECST-side directory. The file chooser fills this automatically.</small>
+              </div>
+              <wa-input value="" id="obsFilename" label="Obs filename" placeholder="e.g. orion_otf.obs" title="Filename to combine with the NECST-side directory. Accepts .obs or .toml." hint="NECST-side filename. The file chooser fills this automatically."></wa-input>
+            </div>
+            <wa-input value="" id="obsChannel" label="Channel override" inputmode="numeric" placeholder="empty = obs file/default"></wa-input>
+            <div class="native-field">
+              <label for="obsFile" title="This reads a file from the browser computer only. It does not provide a Docker/NECST absolute path and is not used for Start.">Choose local file for visual comparison only (optional local preview)</label>
+              <input id="obsFile" type="file" accept=".obs,.toml,.txt" title="Preview only. The browser does not expose the Docker/NECST absolute path.">
+              <small>Use this only to compare text. Observation execution uses the NECST-side path above, not the browser local file.</small>
+            </div>
+          </div>
+        </wa-details>
+
+        <wa-details id="obsPreviewDetails" summary="Preview selected obs file">
+          <wa-textarea value="" id="obsPreview" label="Preview text" rows="8" resize="vertical" spellcheck="false" placeholder="Select a NECST-side obs file to preview the exact file that Check/Dry run/Start will use." title="NECST-side preview. The Start button uses the same computed run path."></wa-textarea>
+          <small id="previewInfo">Preview: empty</small>
+        </wa-details>
+
         <div id="obsOutputDirBox" class="obs-output-dir" aria-live="polite">
-          <div class="output-title">Latest observation data directory</div>
           <div class="output-path-row">
+            <span class="output-title">Latest data</span>
             <code id="obsOutputDirName">not available yet</code>
-            <button id="copyObsOutputDir" class="secondary compact" type="button" title="Copy the record directory name for analysis notebooks.">Copy</button>
+            <wa-button id="copyObsOutputDir" variant="brand" appearance="plain" class="link" type="button" title="Copy the record directory name for analysis notebooks.">Copy</wa-button>
           </div>
           <div class="output-meta" id="obsOutputDirMeta">Shown when the console knows the latest record name.</div>
         </div>
-        <div class="optional-checks" title="Optional checks. They never move the telescope, move the chopper, start recording, open gates, or apply SG settings.">
-          <span class="label">Optional before Start:</span>
-          <button id="checkObs" class="secondary compact" title="Static obs-file check only: path/name, extension, mode, channel override, and defaults that would be applied. No hardware state changes.">Check</button>
-          <button id="dryRunObs" class="secondary compact" disabled title="Build a simulated execution plan. No mount/chopper/recording/gate/SG apply commands are sent.">Dry run</button>
-          <small>Start is allowed without these, but it still performs server-side validation.</small>
-        </div>
-        <div class="callout">
-          <b>Start and ABORT are the primary observation actions.</b>
-          <span>Check is a safe static check; Dry run is a safe simulated plan. They are optional and never change hardware state.</span>
-        </div>
-        <div class="row obs-main-row">
-          <div class="field">
-            <label for="obsMode">Observation mode</label>
-            <select id="obsMode" title="Observation modes supported by the obs-file launcher. RSky and SkyDip are calibration actions, not observation modes.">
-              <option value="otf">OTF</option>
-              <option value="psw">PSW</option>
-              <option value="grid">Grid</option>
-              <option value="radio_pointing">Radio Pointing</option>
-            </select>
-          </div>
-          <div class="field obs-file-field">
-            <label for="obsPath" title="This is the NECST-side path used by Preview, Check, Dry run, and Start.">Obs file on NECST side</label>
-            <div class="obs-file-line">
-              <input id="obsPath" readonly placeholder="choose an obs file" title="Read-only computed NECST-side path used by Start observation.">
-              <button id="openObsChooser" class="primary compact" type="button" title="Open the NECST-side file chooser in a dialog.">Choose...</button>
-              <button id="previewCurrentObs" class="secondary compact" type="button" title="Preview the file currently shown in Obs file on NECST side.">Preview</button>
-            </div>
-            <div id="obsPathFull" class="path-text obs-full-path" title="Full NECST-side path used by Preview, Check, Dry run, and Start.">No obs file selected</div>
-            <small>Click Choose to browse files visible to the console process. In Docker, this means Docker/container files.</small>
-          </div>
-        </div>
-        <details class="path-edit-details">
-          <summary>Edit path manually</summary>
-          <div class="row" style="margin-top:10px">
-            <div class="field">
-              <label for="recentDir" title="Directory on the NECST-side filesystem. This is editable; selecting a file fills it automatically.">Obs directory on NECST side</label>
-              <input id="recentDir" list="recentDirList" placeholder="/path/on/NECST/side" title="Directory used to construct the run path. This is a NECST-side path, not the browser PC path.">
-              <datalist id="recentDirList"></datalist>
-              <small>NECST-side directory. The file chooser fills this automatically.</small>
-            </div>
-            <div class="field">
-              <label for="obsFilename" title="Filename on the NECST side. Choosing a file fills this automatically.">Obs filename</label>
-              <input id="obsFilename" placeholder="e.g. orion_otf.obs" title="Filename to combine with the NECST-side directory. Accepts .obs or .toml.">
-              <small>NECST-side filename. The file chooser fills this automatically.</small>
-            </div>
-          </div>
-        </details>
-        <div id="obsValidation" class="notice">Choose a NECST-side obs file or enter a NECST-side path.</div>
-        <details open>
-          <summary>Preview selected obs file</summary>
-          <div class="field" style="margin-top:10px">
-            <label for="obsPreview">Preview text</label>
-            <textarea id="obsPreview" spellcheck="false" placeholder="Select a NECST-side obs file to preview the exact file that Check/Dry run/Start will use." title="NECST-side preview. The Start button uses the same computed run path."></textarea>
-            <small id="previewInfo">Preview: empty</small>
-          </div>
-        </details>
-        <details>
-          <summary>Optional local preview only</summary>
-          <div class="field" style="margin-top:10px">
-            <label for="obsFile" title="This reads a file from the browser computer only. It does not provide a Docker/NECST absolute path and is not used for Start.">Choose local file for visual comparison only</label>
-            <input id="obsFile" type="file" accept=".obs,.toml,.txt" title="Preview only. The browser does not expose the Docker/NECST absolute path.">
-            <small>Use this only to compare text. Observation execution uses the NECST-side path above, not the browser local file.</small>
-          </div>
-        </details>
-        <div id="obsChooserModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Choose NECST-side obs file">
-          <div class="modal-card obs-chooser-modal">
-            <div class="modal-head">
-              <div>
-                <h3>Choose NECST-side obs file</h3>
-                <div class="hint">This behaves like a file chooser for the filesystem visible to the console process.</div>
-              </div>
-              <button id="closeObsChooser" class="secondary compact" type="button">Close</button>
-            </div>
-            <div class="file-chooser-card" aria-label="NECST-side file chooser">
-              <div class="file-chooser-toolbar">
-                <button id="serverObsHome" class="secondary compact" type="button" title="Return to the selected location.">Home</button>
-                <button id="serverObsUp" class="secondary compact" type="button" title="Move to the parent directory.">Up</button>
-                <button id="refreshServerObs" class="secondary compact" type="button" title="Refresh the NECST-side directory listing.">Refresh</button>
-                <select id="serverObsRoot" title="Quick locations visible to the console process."></select>
-              </div>
-              <div class="file-chooser-path">
-                <input id="serverObsDir" placeholder="type or browse a folder visible to the console" title="Directory to list on the NECST/console side. This is not the browser PC path.">
-                <button id="goServerObsDir" class="secondary compact" type="button" title="Open the typed NECST-side folder.">Open</button>
-              </div>
-              <div id="serverObsFiles" class="server-file-browser" role="listbox" aria-label="NECST-side files">
-                <div class="file-empty">Loading...</div>
-              </div>
-              <div class="chooser-footer">
-                <small id="serverObsInfo">NECST-side file chooser: not loaded</small>
-                <button id="useSelectedObs" class="primary compact" type="button" disabled>Use selected file</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <details>
-          <summary>Advanced observation options</summary>
-          <div class="field" style="margin-top:10px">
-            <label for="obsChannel">Channel override</label>
-            <input id="obsChannel" inputmode="numeric" placeholder="empty = obs file/default">
-          </div>
-        </details>
-      </div>
-    </section>
+      </wa-card>
 
-    <div class="side-stack">
-    <section class="card" id="manualCard">
-      <div class="card-head">
-        <div>
-          <h2>Manual telescope control</h2>
-          <div class="hint">Manual mount, tracking, chopper, and calibration controls. STOP remains available in the top bar.</div>
-        </div>
-        <span class="badge" id="manualBadge">Ready</span>
-      </div>
-      <div class="card-body">
-        <div class="compact-list" style="margin-bottom:12px">
-          <div class="kv"><span>Motion state</span><b id="motionSummary">idle</b></div>
-          <div class="kv"><span>Active task</span><b id="taskSummary">none</b></div>
-          <div class="kv"><span>Current Az / El</span><b id="posSummary">180.000 / 45.000</b></div>
-          <div class="kv"><span>Command Az / El</span><b id="cmdSummary">- / -</b></div>
-          <div class="kv"><span>Chopper</span><b id="chopperSummary">OUT / pos 19700</b></div>
-        </div>
-        <div class="tabs">
-          <button class="tab active" data-panel="mountPanel">Mount Az/El</button>
-          <button class="tab" data-panel="targetPanel">Target tracking</button>
-          <button class="tab" data-panel="chopperPanel">Chopper</button>
-          <button class="tab" data-panel="calPanel">RSky / SkyDip</button>
-        </div>
-
-        <div id="mountPanel" class="panel active">
-          <div class="callout">
-            <b>Mount Az/El means mechanical mount angle.</b>
-            <span>Az=360 is not automatically treated as Az=0. Invalid inputs are not sent, and the reason is shown.</span>
-          </div>
-          <div class="row">
-            <div class="field">
-              <label for="mountAz" title="Mechanical mount Azimuth in degrees. Valid range comes from the active site TOML, not from the GUI.">Command mount Az [deg]</label>
-              <input id="mountAz" inputmode="decimal" placeholder="e.g. 180.0" title="Decimal degrees. Mechanical mount Az, not sky Az. Must be within the site TOML Az limit.">
-            </div>
-            <div class="field">
-              <label for="mountEl" title="Mechanical mount Elevation in degrees. Valid range comes from the active site TOML, not from the GUI.">Command mount El [deg]</label>
-              <input id="mountEl" inputmode="decimal" placeholder="e.g. 45.0" title="Decimal degrees. Mechanical mount El. Must be within the site TOML El limit.">
-            </div>
-          </div>
-          <div class="notice" id="limitSummary">Site TOML limit: loading...</div>
-          <small>Limits are supplied by the console server and are rechecked server-side before any command is sent.</small>
-          <div id="mountValidation" class="notice">Enter Az/El.</div>
-          <div class="actions">
-            <button id="moveMount" class="primary" disabled title="Send a mechanical mount Az/El move only after client and server validation pass.">Move mount</button>
-            <button id="dryRunMount" class="secondary" disabled title="Validate and log the mount command without changing demo state.">Dry-run</button>
+      <wa-card class="card" id="observationLogCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>Observation log</h2><span class="hint">CSV &middot; observer notes</span></div>
+          <div class="head-right">
+            <wa-badge id="obsLogBadge" variant="brand" pill>loading</wa-badge>
+            <wa-button id="obsLogRecentToggle" variant="brand" appearance="plain" class="link" type="button">Recent rows</wa-button>
           </div>
         </div>
-
-        <div id="targetPanel" class="panel">
-          <div class="row">
-            <div class="field">
-              <label for="targetKind">Target kind</label>
-              <select id="targetKind" title="Choose a built-in solar-system target, object name, RA/Dec, or Galactic coordinates.">
-                <option value="sun">Sun</option>
-                <option value="moon">Moon</option>
-                <option value="name">Object name</option>
-                <option value="radec">RA/Dec</option>
-                <option value="galactic">Galactic l/b</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="cosCorrection">cos correction</label>
-              <select id="cosCorrection" title="Default for offset coordinate handling. The real implementation should use site/user defaults but allow explicit override here.">
-                <option value="true" selected>on</option>
-                <option value="false">off</option>
-              </select>
-            </div>
-          </div>
-          <div id="targetNameBlock" class="field" style="display:none">
-            <label for="targetName">Object name</label>
-            <input id="targetName" placeholder="e.g. Orion-KL" title="Object name resolved by the real telescope system. The demo only validates that it is not empty.">
-          </div>
-          <div id="coordBlock" class="row" style="display:none">
-            <div class="field">
-              <label id="coord1Label" for="coord1">RA or l [deg]</label>
-              <input id="coord1" inputmode="text" title="For RA/Dec: RA accepts decimal degrees, HH:MM:SS.s, or 05h35m17.3s. For Galactic: decimal degrees.">
-            </div>
-            <div class="field">
-              <label id="coord2Label" for="coord2">Dec or b [deg]</label>
-              <input id="coord2" inputmode="text" title="For RA/Dec: Dec accepts decimal degrees, ±DD:MM:SS.s, or -05d23m28s. For Galactic: decimal degrees.">
-            </div>
-          </div>
-          <div class="row3">
-            <div class="field">
-              <label for="offsetFrame">Offset frame</label>
-              <select id="offsetFrame" title="Coordinate frame in which offset X/Y are interpreted.">
-                <option value="target_frame">target frame</option>
-                <option value="altaz">AltAz</option>
-                <option value="radec">RA/Dec</option>
-                <option value="galactic">Galactic</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="offsetX">Offset X [arcsec]</label>
-              <input id="offsetX" value="0" inputmode="decimal" title="Offset X in arcseconds. The real implementation converts this to degrees internally.">
-            </div>
-            <div class="field">
-              <label for="offsetY">Offset Y [arcsec]</label>
-              <input id="offsetY" value="0" inputmode="decimal" title="Offset Y in arcseconds. The real implementation converts this to degrees internally.">
-            </div>
-          </div>
-          <div id="targetValidation" class="notice">Target tracking can be started.</div>
-          <div class="actions">
-            <button id="startTracking" class="primary">Start tracking</button>
-            <button id="stopTracking" class="secondary" title="Stops target tracking by sending the same antenna-stop operation used by STOP, but is enabled only for tracking context.">Stop tracking</button>
-          </div>
-        </div>
-
-        <div id="chopperPanel" class="panel">
-          <div class="compact-list">
-            <div class="kv"><span>Chopper state</span><b id="chopperState">OUT</b></div>
-            <div class="kv"><span>Position</span><b id="chopperPos">19700</b></div>
-            <div class="kv"><span>Status age</span><b id="chopperAge">live demo</b></div>
-          </div>
-          <div class="notice ok">The current chopper state is shown continuously. The status button only logs a manual refresh.</div>
-          <div class="actions">
-            <button id="chopperIn" class="secondary" aria-pressed="false">Chopper IN</button>
-            <button id="chopperOut" class="primary selected" aria-pressed="true">Chopper OUT (current)</button>
-            <button id="chopperStatus" class="ghost">Log status</button>
-          </div>
-          <details>
-            <summary>Maintenance actions</summary>
-            <div class="notice warn">Home/recover/alarm reset are maintenance actions and should not be visually dominant.</div>
-            <div class="actions">
-              <button id="chopperAlarmReset" class="secondary">Alarm reset</button>
-              <button id="chopperHome" class="secondary">Home</button>
-              <button id="chopperRecover" class="danger">Recover</button>
-            </div>
-          </details>
-        </div>
-
-        <div id="calPanel" class="panel">
-          <div class="notice" id="calStatusNotice">RSky / SkyDip running state is also shown in the header Active badge.</div>
-          <div class="row">
-            <div class="card operation-subcard" id="rskyCard" style="box-shadow:none">
-              <div class="card-head"><h2>RSky</h2><span class="hint">runtime parameters</span></div>
-              <div class="card-body">
-                <div class="row">
-                  <div class="field"><label for="rskyN">n</label><input id="rskyN" type="number" min="1" step="1" value="1" inputmode="numeric"></div>
-                  <div class="field"><label for="rskyInteg">integ [s]</label><input id="rskyInteg" type="number" min="0.1" step="0.5" value="5" inputmode="decimal"></div>
-                </div>
-                <details><summary>Advanced</summary><div class="field" style="margin-top:10px"><label for="rskyCh">channel</label><input id="rskyCh" placeholder="empty = default"></div></details>
-                <button id="runRsky" class="primary">Run RSky</button>
-              </div>
-            </div>
-            <div class="card operation-subcard" id="skydipCard" style="box-shadow:none">
-              <div class="card-head"><h2>SkyDip</h2><span class="hint">runtime parameters</span></div>
-              <div class="card-body">
-                <div class="field"><label for="skydipInteg">integ [s]</label><input id="skydipInteg" type="number" min="0.1" step="0.5" value="10" inputmode="decimal"></div>
-                <details><summary>Advanced</summary>
-                  <div class="field" style="margin-top:10px"><label for="skydipCh">channel</label><input id="skydipCh" placeholder="empty = default"></div>
-                  <div class="field"><label for="skydipTpRange">TP channel range</label><input id="skydipTpRange" placeholder="blank = default; e.g. 5000 6000 17000 18000" inputmode="numeric" title="Optional. Leave blank for the default SkyDip total-power range, or enter START END integer pairs."><small id="skydipTpRangeHelp">Optional. Leave blank unless a specific total-power channel range is needed. Use integer START END pairs.</small></div>
-                </details>
-                <button id="runSkydip" class="primary">Run SkyDip</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-    <section class="card obslog-card" id="observationLogCard">
-      <div class="card-head obslog-head">
-        <div>
-          <h2>Observation Log</h2>
-          <div class="compact-hint">Append-only CSV log for observers. Browser reload keeps the same file.</div>
-        </div>
-        <span class="badge info" id="obsLogBadge">loading</span>
-      </div>
-      <div class="card-body">
-        <div class="obslog-current-row">
-          <span class="mini-label">Current CSV</span>
-          <code id="obsLogFile" title="Current observation CSV log file. This display is read-only. Use 'New timestamped CSV' or 'Use / Append CSV' to change the write target.">loading</code>
-          <button id="copyObsLogPath" class="secondary compact" type="button" title="Copy the full container path of the active CSV log.">Copy path</button>
-          <button id="obsLogDirHelp" class="secondary compact obslog-help-button" type="button" aria-expanded="false" title="Log directory selection:\n1. NECST_OBSLOG_DIR, if set.\n2. <record root>/obslogs, if available.\n3. ~/.necst/observation_logs as fallback.\nThis path is inside the console container. Use a bind-mounted path if you need the log on the host.">?</button>
-        </div>
-        <div class="obslog-file-meta-row">
-          <span class="mini-label">Started</span>
-          <span id="obsLogCreated" class="obslog-created"></span>
+        <div class="obslog-current">
+          <span class="file mono" id="obsLogFile" title="Current observation CSV log file. This display is read-only. Use 'New timestamped CSV' or 'Use / Append CSV' to change the write target.">loading</span>
+          <span class="started">started <span id="obsLogCreated"></span></span>
+          <span class="spacer"></span>
+          <wa-button id="copyObsLogPath" variant="brand" appearance="plain" class="link" type="button" title="Copy the full container path of the active CSV log.">Copy path</wa-button>
+          <wa-button id="newObsLog" variant="neutral" appearance="filled-outlined" class="compact" type="button" title="Create a new CSV using the prefix and current UTC time, e.g. obslog_20260609T134032Z.csv. This does not rename the old file.">New CSV</wa-button>
+          <wa-button id="obsLogDirHelp" variant="neutral" appearance="filled-outlined" class="compact help-button" type="button" aria-expanded="false" title="Log directory selection:&#10;1. NECST_OBSLOG_DIR, if set.&#10;2. <record root>/obslogs, if available.&#10;3. ~/.necst/observation_logs as fallback.&#10;This path is inside the console container. Use a bind-mounted path if you need the log on the host.">?</wa-button>
         </div>
         <div id="obsLogHelpText" class="obslog-help-text" hidden></div>
 
-        <div class="obslog-settings-row">
-          <label class="mini-field" for="obsLogUser"><span>User</span><input id="obsLogUser" value="User" maxlength="128" title="Observer name written to subsequent CSV rows."></label>
-          <label class="mini-field" for="obsLogPrefix"><span>Prefix</span><input id="obsLogPrefix" value="obslog" maxlength="64" title="Filename prefix used by 'New timestamped CSV'."></label>
-          <button id="newObsLog" class="secondary compact" type="button" title="Create a new CSV using the prefix and current UTC time, e.g. obslog_20260609T134032Z.csv. This does not rename the old file.">New timestamped CSV</button>
-        </div>
+        <wa-details summary="Use specific CSV / filename prefix" style="margin:10px 0 0">
+          <div class="obslog-users" style="margin-top:0">
+            <wa-input id="obsLogPrefix" label="Prefix" value="obslog" maxlength="64" title="Filename prefix used by 'New timestamped CSV'."></wa-input>
+            <wa-input value="" id="obsLogOpenPath" label="Use specific CSV" placeholder="night1 or night1.csv, or /container/path/night1.csv" title="Switch writing to this CSV. If it exists, append to it. If it does not exist, create it. Relative names are resolved inside the current log directory; .csv is added automatically when omitted."></wa-input>
+            <wa-button id="openObsLog" variant="neutral" appearance="filled-outlined" type="button" title="Switch writing to the specified CSV. Existing files are appended; missing files are created.">Use / Append CSV</wa-button>
+          </div>
+        </wa-details>
 
-        <div class="obslog-custom-row">
-          <label for="obsLogOpenPath">Use specific CSV</label>
-          <input id="obsLogOpenPath" placeholder="night1 or night1.csv, or /container/path/night1.csv" title="Switch writing to this CSV. If it exists, append to it. If it does not exist, create it. Relative names are resolved inside the current log directory; .csv is added automatically when omitted.">
-          <button id="openObsLog" class="secondary compact" type="button" title="Switch writing to the specified CSV. Existing files are appended; missing files are created.">Use / Append CSV</button>
-        </div>
-
-        <div class="obslog-comment-row">
-          <input id="obsLogComment" placeholder="Add a manual observation comment" title="Append a comment row to the active observation CSV log.">
-          <button id="addObsLogComment" class="primary compact" type="button">Add comment</button>
+        <div class="obslog-users">
+          <wa-input id="obsLogUser" label="Observer" value="User" maxlength="128" title="Observer name written to subsequent CSV rows."></wa-input>
+          <wa-input value="" id="obsLogComment" label="Comment" placeholder="Add a manual observation comment" title="Append a comment row to the active observation CSV log."></wa-input>
+          <wa-button id="addObsLogComment" variant="brand" appearance="accent" type="button">Add comment</wa-button>
         </div>
         <div id="obsLogLast" class="obslog-last">No observation-log row yet.</div>
         <div id="obsLogWarning" class="obslog-warning"></div>
-        <details class="obslog-recent-details">
-          <summary>Recent CSV rows</summary>
+        <wa-details id="obsLogRecentDetails" summary="Recent CSV rows">
           <div id="obsLogRecent" class="obslog-recent">No rows.</div>
-        </details>
-      </div>
-    </section>
+        </wa-details>
+      </wa-card>
+
+      <wa-card class="card" id="operationLogCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>Operation log</h2><span class="hint">UTC</span></div>
+          <div class="head-right"><wa-button id="clearLog" variant="brand" appearance="plain" class="link" type="button" title="Actions accepted by the console server and validation results.">Clear</wa-button></div>
+        </div>
+        <div id="log" class="log"></div>
+      </wa-card>
     </div>
-  </div>
 
+    <div class="col-splitter" id="colSplitter" role="separator" aria-orientation="vertical" aria-label="Resize columns" aria-valuemin="30" aria-valuemax="75" tabindex="0" title="Drag to resize the columns. Double-click to reset."></div>
+    <div class="col">
+      <wa-card class="card" id="manualCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>Manual control</h2><span class="hint">mechanical mount</span></div>
+          <div class="head-right"><wa-badge id="manualBadge" variant="neutral" pill>Ready</wa-badge></div>
+        </div>
+        <div class="encoders">
+          <div><div class="enc-label">Encoder Az</div><div class="enc-value" id="encAzValue">&mdash;</div></div>
+          <div><div class="enc-label">Encoder El</div><div class="enc-value" id="encElValue">&mdash;</div></div>
+        </div>
+        <div class="kv-list">
+          <div class="kv"><span>Command Az / El</span><b id="cmdSummary">- / -</b></div>
+          <div class="kv"><span>Chopper</span><b id="chopperSummary">OUT / pos 19700</b></div>
+        </div>
 
+        <wa-tab-group id="manualTabs">
+          <wa-tab slot="nav" panel="mountPanel">Mount</wa-tab>
+          <wa-tab slot="nav" panel="targetPanel">Tracking</wa-tab>
+          <wa-tab slot="nav" panel="chopperPanel">Chopper</wa-tab>
+          <wa-tab slot="nav" panel="calPanel">RSky / SkyDip</wa-tab>
+          <wa-tab slot="nav" panel="allanPanel">Allan</wa-tab>
 
+          <wa-tab-panel id="mountPanelTab" name="mountPanel">
+            <div id="mountPanel">
+              <div class="callout-line"><b>Mount Az/El means mechanical mount angle.</b> Az=360 is not automatically treated as Az=0. Invalid inputs are not sent, and the reason is shown.</div>
+              <div class="row">
+                <wa-input value="" id="mountAz" label="Command Az [deg]" inputmode="decimal" placeholder="e.g. 180.0" title="Decimal degrees. Mechanical mount Az, not sky Az. Must be within the site TOML Az limit."></wa-input>
+                <wa-input value="" id="mountEl" label="Command El [deg]" inputmode="decimal" placeholder="e.g. 45.0" title="Decimal degrees. Mechanical mount El. Must be within the site TOML El limit."></wa-input>
+              </div>
+              <div class="limit-line" id="limitSummary">Site TOML limit: loading...</div>
+              <small>Limits are supplied by the console server and are rechecked server-side before any command is sent.</small>
+              <div id="mountValidation" class="notice">Enter Az/El.</div>
+              <div class="actions">
+                <wa-button id="moveMount" variant="brand" appearance="accent" disabled title="Send a mechanical mount Az/El move only after client and server validation pass.">Move mount</wa-button>
+                <wa-button id="dryRunMount" variant="neutral" appearance="filled-outlined" disabled title="Validate and log the mount command without changing demo state.">Dry-run</wa-button>
+                <span class="hint-text">Move needs authority</span>
+              </div>
+              <wa-details id="antennaRemoteDetails">
+                <span slot="summary" class="remote-summary">1.85 m LOCAL / REMOTE <wa-badge id="antennaRemoteBadge" variant="neutral" pill>unknown</wa-badge></span>
+                <div>
+                  <div class="kv-list" style="margin-top:4px">
+                    <div class="kv"><span>DO request state</span><b id="antennaRemoteStatus">unknown</b></div>
+                  </div>
+                  <div class="notice bad" id="antennaRemoteError" hidden></div>
+                  <div class="actions">
+                    <wa-button id="antennaLocal" variant="neutral" appearance="filled-outlined" type="button">LOCAL (Remote OFF)</wa-button>
+                    <wa-button id="antennaRemote" variant="neutral" appearance="filled-outlined" type="button">REMOTE (Remote ON)</wa-button>
+                  </div>
+                </div>
+              </wa-details>
+            </div>
+          </wa-tab-panel>
 
-  <section class="card" style="margin-top:14px">
-    <div class="card-head">
-      <div>
-        <h2>Operation log</h2>
-        <div class="hint">Actions accepted by the console server and validation results.</div>
-      </div>
-      <button id="clearLog" class="secondary">Clear</button>
-    </div>
-    <div class="card-body">
-      <div id="log" class="log"></div>
-    </div>
-  </section>
+          <wa-tab-panel id="targetPanelTab" name="targetPanel">
+            <div id="targetPanel">
+              <div class="row">
+                <wa-select id="targetKind" label="Target kind" value="sun" title="Choose a built-in solar-system target, object name, RA/Dec, or Galactic coordinates.">
+                  <wa-option value="sun">Sun</wa-option>
+                  <wa-option value="moon">Moon</wa-option>
+                  <wa-option value="name">Object name</wa-option>
+                  <wa-option value="radec">RA/Dec</wa-option>
+                  <wa-option value="galactic">Galactic l/b</wa-option>
+                </wa-select>
+                <wa-select id="cosCorrection" label="cos correction" value="true" title="Default for offset coordinate handling. The real implementation should use site/user defaults but allow explicit override here.">
+                  <wa-option value="true">on</wa-option>
+                  <wa-option value="false">off</wa-option>
+                </wa-select>
+              </div>
+              <div id="targetNameBlock" class="field" style="display:none;margin-top:12px">
+                <wa-input value="" id="targetName" label="Object name" placeholder="e.g. Orion-KL" title="Object name resolved by the real telescope system. The demo only validates that it is not empty."></wa-input>
+              </div>
+              <div id="coordBlock" class="row" style="display:none;margin-top:12px">
+                <wa-input value="" id="coord1" label="RA or l [deg]" inputmode="text" title="For RA/Dec: RA accepts decimal degrees, HH:MM:SS.s, or 05h35m17.3s. For Galactic: decimal degrees."></wa-input>
+                <wa-input value="" id="coord2" label="Dec or b [deg]" inputmode="text" title="For RA/Dec: Dec accepts decimal degrees, ±DD:MM:SS.s, or -05d23m28s. For Galactic: decimal degrees."></wa-input>
+              </div>
+              <div class="row3">
+                <wa-select id="offsetFrame" label="Offset frame" value="target_frame" title="Coordinate frame in which offset X/Y are interpreted.">
+                  <wa-option value="target_frame">target frame</wa-option>
+                  <wa-option value="altaz">AltAz</wa-option>
+                  <wa-option value="radec">RA/Dec</wa-option>
+                  <wa-option value="galactic">Galactic</wa-option>
+                </wa-select>
+                <wa-input id="offsetX" label="Offset X [arcsec]" value="0" inputmode="decimal" title="Offset X in arcseconds. The real implementation converts this to degrees internally."></wa-input>
+                <wa-input id="offsetY" label="Offset Y [arcsec]" value="0" inputmode="decimal" title="Offset Y in arcseconds. The real implementation converts this to degrees internally."></wa-input>
+              </div>
+              <div id="targetValidation" class="notice">Target tracking can be started.</div>
+              <div class="actions">
+                <wa-button id="startTracking" variant="brand" appearance="accent">Start tracking</wa-button>
+                <wa-button id="stopTracking" variant="neutral" appearance="filled-outlined" title="Stops target tracking by sending the same antenna-stop operation used by STOP, but is enabled only for tracking context.">Stop tracking</wa-button>
+                <span class="hint-text">Stop tracking = antenna stop (same as STOP)</span>
+              </div>
+            </div>
+          </wa-tab-panel>
 
-  <section class="card" style="margin-top:14px">
-    <div class="card-head">
-      <div>
-        <h2>Runtime status</h2>
-        <div class="hint">Observation data, operation history, progress status, and advanced recovery tools.</div>
-      </div>
-      <button id="refreshRuntime" class="secondary">Refresh</button>
-    </div>
-    <div class="card-body">
-      <div class="runtime-grid">
-        <div class="runtime-card">
-          <h3>Site and action mode</h3>
-          <p class="card-hint">Current console mode and live telemetry source.</p>
-          <div class="runtime-list">
-            <div>Action mode: <b id="runtimeActionMode">loading</b></div>
-            <div>Live writes: <b id="runtimeLiveWrites">loading</b></div>
-            <div>Status refresh: <b id="runtimeStatusRefresh">loading</b></div>
-            <div>Live telemetry: <b id="runtimeLiveTelemetry">loading</b></div>
-            <div>Observatory: <b id="runtimeObservatory">loading</b></div>
-            <div>Config source: <b id="runtimeConfigSource">loading</b></div>
-            <div class="path-text wrap" title="site config path">Path: <b id="runtimeConfigPath">loading</b></div>
-            <div>Capabilities: <b id="runtimeCapabilities">loading</b></div>
+          <wa-tab-panel id="chopperPanelTab" name="chopperPanel">
+            <div id="chopperPanel">
+              <div class="kv-list" style="margin-top:0">
+                <div class="kv"><span>Chopper state</span><b id="chopperState">OUT</b></div>
+                <div class="kv"><span>Position</span><b id="chopperPos">19700</b></div>
+                <div class="kv"><span>Status age</span><b id="chopperAge">live demo</b></div>
+              </div>
+              <div class="notice ok">The current chopper state is shown continuously. The status button only logs a manual refresh.</div>
+              <div class="actions">
+                <wa-button id="chopperIn" variant="neutral" appearance="filled-outlined" aria-pressed="false">Chopper IN</wa-button>
+                <wa-button id="chopperOut" variant="brand" appearance="accent" class="selected" aria-pressed="true">Chopper OUT (current)</wa-button>
+                <wa-button id="chopperStatus" variant="neutral" appearance="plain">Log status</wa-button>
+              </div>
+              <wa-details summary="Maintenance actions">
+                <div class="notice warn">Home/recover/alarm reset are maintenance actions and should not be visually dominant.</div>
+                <div class="actions">
+                  <wa-button id="chopperAlarmReset" variant="neutral" appearance="filled-outlined">Alarm reset</wa-button>
+                  <wa-button id="chopperHome" variant="neutral" appearance="filled-outlined">Home</wa-button>
+                  <wa-button id="chopperRecover" variant="danger" appearance="accent">Recover</wa-button>
+                </div>
+              </wa-details>
+            </div>
+          </wa-tab-panel>
+
+          <wa-tab-panel id="calPanelTab" name="calPanel">
+            <div id="calPanel">
+              <div class="notice" id="calStatusNotice">RSky / SkyDip running state is also shown in the header Active badge.</div>
+              <div class="subgrid">
+                <div class="subcard" id="rskyCard">
+                  <h3>RSky</h3>
+                  <div class="stack">
+                    <wa-input id="rskyN" label="n" type="number" min="1" step="1" value="1" inputmode="numeric"></wa-input>
+                    <wa-input id="rskyInteg" label="integ [s]" type="number" min="0.1" step="0.5" value="5" inputmode="decimal"></wa-input>
+                  </div>
+                  <wa-details summary="Advanced" style="margin:10px 0">
+                    <wa-input value="" id="rskyCh" label="channel" placeholder="empty = default"></wa-input>
+                  </wa-details>
+                  <wa-button id="runRsky" variant="brand" appearance="accent">Run RSky</wa-button>
+                </div>
+                <div class="subcard" id="skydipCard">
+                  <h3>SkyDip</h3>
+                  <wa-input id="skydipInteg" label="integ [s]" type="number" min="0.1" step="0.5" value="10" inputmode="decimal"></wa-input>
+                  <wa-details summary="Advanced" style="margin:10px 0">
+                    <div class="stack">
+                      <wa-input value="" id="skydipCh" label="channel" placeholder="empty = default"></wa-input>
+                      <div>
+                        <wa-input value="" id="skydipTpRange" label="TP channel range" placeholder="blank = default; e.g. 5000 6000 17000 18000" inputmode="numeric" title="Optional. Leave blank for the default SkyDip total-power range, or enter START END integer pairs."></wa-input>
+                        <small id="skydipTpRangeHelp">Optional. Leave blank unless a specific total-power channel range is needed. Use integer START END pairs.</small>
+                      </div>
+                    </div>
+                  </wa-details>
+                  <wa-button id="runSkydip" variant="brand" appearance="accent">Run SkyDip</wa-button>
+                </div>
+              </div>
+              <p class="hint-text" style="margin:12px 0 0">RSky / SkyDip need authority, like other start actions.</p>
+            </div>
+          </wa-tab-panel>
+
+          <wa-tab-panel id="allanPanelTab" name="allanPanel">
+            <div id="allanPanel">
+              <div class="notice" id="allanStatusNotice">Allan running state is also shown in the header Active badge.</div>
+              <div class="subcard" id="allanCard">
+                <h3>Allan variance</h3>
+                <div class="subgrid">
+                  <wa-select id="allanLoad" label="Load" value="hot" title="What to look at without interruption. HOT shows the stability of the instrument; SKY includes the atmosphere.">
+                    <wa-option value="hot">HOT (instrument)</wa-option>
+                    <wa-option value="sky">SKY (with atmosphere)</wa-option>
+                  </wa-select>
+                  <wa-input id="allanTime" label="time [min]" type="number" min="0" step="10" value="60" inputmode="decimal" title="Length of the continuous section. Integration times up to about 1/9 of this can be evaluated."></wa-input>
+                  <wa-select id="allanSave" label="Channels to save" value="full">
+                    <wa-option value="full">Full band, binned</wa-option>
+                    <wa-option value="obs">Velocity ranges in obs file</wa-option>
+                  </wa-select>
+                  <wa-input value="" id="allanCh" label="channel" placeholder="empty = 1024" inputmode="numeric" title="Power of 2."></wa-input>
+                </div>
+                <div id="allanObsBlock" style="margin-top:12px" hidden>
+                  <wa-input value="" id="allanObs" label="Obs file (NECST side)" placeholder="/root/obs/orion.obs" title="Only the recording setup and target velocity reference are used. The antenna does not track the target."></wa-input>
+                  <div class="actions" style="margin-top:8px">
+                    <wa-button id="allanBrowseObs" variant="neutral" appearance="filled-outlined" type="button" title="Choose a file on the NECST side. The file selected in Observation is not changed.">Browse...</wa-button>
+                    <wa-button id="allanUseObs" variant="neutral" appearance="plain" type="button">Use file selected in Observation</wa-button>
+                  </div>
+                </div>
+                <wa-details summary="Advanced" style="margin:12px 0">
+                  <div class="subgrid">
+                    <wa-input id="allanSettle" label="settle [s]" type="number" min="0" step="5" value="30" inputmode="decimal" title="Wait time before the continuous section."></wa-input>
+                    <wa-input id="allanCal" label="cal [s]" type="number" min="0" step="5" value="10" inputmode="decimal" title="Calibration with the opposite load, before and after. 0 to skip."></wa-input>
+                    <wa-input value="" id="allanAz" label="Az [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                    <wa-input value="" id="allanEl" label="El [deg]" placeholder="empty = current" inputmode="decimal"></wa-input>
+                  </div>
+                </wa-details>
+                <div class="notice bad" id="allanError" hidden></div>
+                <wa-button id="runAllan" variant="brand" appearance="accent">Run Allan</wa-button>
+              </div>
+              <p class="hint-text" style="margin:12px 0 0">Allan needs authority, like other start actions.</p>
+            </div>
+          </wa-tab-panel>
+        </wa-tab-group>
+      </wa-card>
+
+      <wa-card class="card" id="runtimeCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>Runtime</h2><span class="hint">status, data paths, recovery tools</span></div>
+          <div class="head-right"><wa-button id="refreshRuntime" variant="brand" appearance="plain" class="link" type="button">Refresh</wa-button></div>
+        </div>
+        <div class="rt-section">
+          <h3>Site and mode</h3>
+          <div class="rt-list">
+            <div class="rt-row"><span>Action mode</span><b id="runtimeActionMode">loading</b></div>
+            <div class="rt-row"><span>Live writes</span><b id="runtimeLiveWrites">loading</b></div>
+            <div class="rt-row"><span>Status refresh</span><b id="runtimeStatusRefresh">loading</b></div>
+            <div class="rt-row"><span>Live telemetry</span><b id="runtimeLiveTelemetry">loading</b></div>
+            <div class="rt-row"><span>Observatory</span><b id="runtimeObservatory">loading</b></div>
+            <div class="rt-row"><span>Config source</span><b id="runtimeConfigSource">loading</b></div>
+            <div class="rt-row" title="site config path"><span>Path</span><b id="runtimeConfigPath">loading</b></div>
+            <div class="rt-row"><span>Capabilities</span><b id="runtimeCapabilities">loading</b></div>
           </div>
         </div>
-        <div class="runtime-card">
-          <h3>Current observation data</h3>
-          <p class="card-hint">Record and data paths from the most recent observation state.</p>
-          <div class="runtime-list">
-            <div>Record: <b id="runtimeRecordName">loading</b></div>
-            <div class="runtime-path" title="Local PC path if configured; otherwise the data path visible to this console is shown.">record path: <b id="runtimeLocalRecordingDir">loading</b></div>
-            <div class="runtime-path" title="Expected NECST recorder output directory inside the console/container environment">container data: <b id="runtimeRecordingDir">loading</b></div>
-            <div class="runtime-path" title="Progress sidecar directory">progress sidecar: <b id="runtimeProgressRecordDir">loading</b></div>
+        <div class="rt-section">
+          <h3>Current data</h3>
+          <div class="rt-list">
+            <div class="rt-row"><span>Record</span><b id="runtimeRecordName">loading</b></div>
+            <div class="rt-row" title="Local PC path if configured; otherwise the data path visible to this console is shown."><span>Record path</span><b id="runtimeLocalRecordingDir">loading</b></div>
+            <div class="rt-row" title="Expected NECST recorder output directory inside the console/container environment"><span>Container data</span><b id="runtimeRecordingDir">loading</b></div>
+            <div class="rt-row" title="Progress sidecar directory"><span>Progress sidecar</span><b id="runtimeProgressRecordDir">loading</b></div>
           </div>
         </div>
-        <div class="runtime-card">
+        <div class="rt-section">
           <h3>Progress monitor</h3>
-          <p class="card-hint">Progress server state. Operator and launcher logs are separated below.</p>
-          <div class="runtime-list">
-            <div>Progress: <b id="runtimeProgressMonitor">loading</b></div>
-            <div class="runtime-path" title="launcher log directory">Progress/launcher log dir: <b id="runtimeLauncherLogDir">loading</b></div>
+          <div class="rt-list">
+            <div class="rt-row"><span>State</span><b id="runtimeProgressMonitor">loading</b></div>
+            <div class="rt-row" title="launcher log directory"><span>Log dir</span><b id="runtimeLauncherLogDir">loading</b></div>
           </div>
         </div>
-        <div class="runtime-card">
+        <div class="rt-section">
           <h3>Warnings</h3>
-          <p class="card-hint">Console-side warnings only; this does not decide observation OK/NG yet.</p>
-          <div id="runtimeWarnings" class="runtime-list warning-list">loading</div>
+          <div id="runtimeWarnings" class="runtime-list rt-warnings">loading</div>
         </div>
-      </div>
 
-      <details class="runtime-advanced">
-        <summary>Advanced recovery tools, launcher logs, and internal action log</summary>
-        <div class="runtime-grid advanced" style="margin-top:10px">
-          <div class="runtime-card recovery wide">
-            <h3>Stuck local launchers (recovery only)</h3>
-            <p class="card-hint">Local child processes started by this console. These are not telescope, recorder, or XFFTS nodes.</p>
-            <div class="recovery-warning"><b>Use only when ABORT does not return.</b><br>First press STOP/ABORT and confirm the telescope, recorder, and XFFTS are safe. These buttons only kill local launcher processes started by this console; they do not send any hardware STOP command.</div>
-            <div class="runtime-list">
-              <div>Counts: <b id="runtimeProcessCounts">loading</b></div>
-              <div id="runtimeProcesses">loading</div>
-              <div class="mini-actions">
-                <button id="terminateObsLauncher" class="recovery-danger" title="Force-kill only the local observation launcher subprocess. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill local observation launcher</button>
-                <button id="terminateCalLauncher" class="recovery-danger" title="Force-kill only the local calibration launcher subprocess. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill local calibration launcher</button>
-                <button id="terminateAllLaunchers" class="recovery-danger" title="Force-kill all local launcher subprocesses started by this console. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill all local launchers</button>
+        <wa-details class="runtime-advanced" summary="Advanced recovery &amp; logs">
+          <div class="runtime-grid advanced">
+            <div class="runtime-card recovery wide">
+              <h3>Stuck local launchers (recovery only)</h3>
+              <p class="card-hint">Local child processes started by this console. These are not telescope, recorder, or XFFTS nodes.</p>
+              <wa-callout variant="warning" style="margin-bottom:10px"><b>Use only when ABORT does not return.</b><br>First press STOP/ABORT and confirm the telescope, recorder, and XFFTS are safe. These buttons only kill local launcher processes started by this console; they do not send any hardware STOP command.</wa-callout>
+              <div class="runtime-list">
+                <div>Counts: <b id="runtimeProcessCounts">loading</b></div>
+                <div id="runtimeProcesses">loading</div>
+                <div class="mini-actions">
+                  <wa-button id="terminateObsLauncher" variant="danger" appearance="filled-outlined" class="recovery-danger" title="Force-kill only the local observation launcher subprocess. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill local observation launcher</wa-button>
+                  <wa-button id="terminateCalLauncher" variant="danger" appearance="filled-outlined" class="recovery-danger" title="Force-kill only the local calibration launcher subprocess. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill local calibration launcher</wa-button>
+                  <wa-button id="terminateAllLaunchers" variant="danger" appearance="filled-outlined" class="recovery-danger" title="Force-kill all local launcher subprocesses started by this console. This does not send telescope STOP, recorder STOP, or XFFTS STOP.">Force-kill all local launchers</wa-button>
+                </div>
                 <div class="recovery-muted">Normal operation: use STOP and ABORT. Use force-kill only for a stuck local launcher after hardware safety is confirmed.</div>
               </div>
             </div>
-          </div>
-          <div class="runtime-card logs wide">
-            <h3>Launcher stdout/stderr files</h3>
-            <p class="card-hint">Debug logs for local launcher subprocesses. Latest logs are listed first. Observer-facing history is in the Observation Log CSV above; internal action history is below.</p>
-            <div class="runtime-list">
-              <div id="runtimeLogBrowserSummary">Select a launcher log below. Latest first.</div>
-              <div id="runtimeLauncherLogChoices"><span style="color:var(--faint)">No launcher log recorded.</span></div>
-              <div id="runtimeLogBrowserText" class="log-browser-text">Select a launcher stdout/stderr log to display its tail.</div>
-            </div>
-          </div>
-          <div class="runtime-card logs history wide">
-            <h3>Internal operator/action log</h3>
-            <p class="card-hint">Persistent operator_console.jsonl for internal console actions, API results, recovery/debug traces, and CSV write warnings. Use the Observation Log CSV above for observer-facing notes.</p>
-            <div class="runtime-list">
-              <div class="runtime-path" title="internal operator/action JSONL path">Path: <b id="runtimeOperatorLog">loading</b></div>
-              <div class="mini-actions">
-                <button id="loadOperatorLog" class="secondary" title="Show the persistent internal operator/action JSONL tail here">Show latest internal log</button>
-              </div>
-              <div id="runtimeOperatorLogText" class="log-browser-text">Click “Show latest internal log” to display recent internal console actions and debug traces.</div>
-            </div>
-          </div>
-          <div class="runtime-card">
-            <h3>Self-check</h3>
-            <p class="card-hint">Read-only console self-check. It does not move hardware.</p>
-            <div class="runtime-list">
-              <div>Status: <b id="runtimeSelfCheckStatus">not run</b></div>
-              <div id="runtimeSelfCheckSummary" class="runtime-path">Run self-check before live operation.</div>
-              <div class="mini-actions">
-                <button id="runSelfCheck" class="secondary" title="Run read-only console self-checks; no telescope command is sent">Run self-check</button>
+            <div class="runtime-card wide">
+              <h3>Launcher stdout/stderr files</h3>
+              <p class="card-hint">Debug logs for local launcher subprocesses. Latest logs are listed first. Observer-facing history is in the Observation log CSV; internal action history is below.</p>
+              <div class="runtime-list">
+                <div id="runtimeLogBrowserSummary">Select a launcher log below. Latest first.</div>
+                <div id="runtimeLauncherLogChoices"><span class="hint-text">No launcher log recorded.</span></div>
+                <div id="runtimeLogBrowserText" class="log-browser-text">Select a launcher stdout/stderr log to display its tail.</div>
               </div>
             </div>
-          </div>
-          <div class="runtime-card">
-            <h3>Shutdown cleanup</h3>
-            <p class="card-hint">What this console would clean up on shutdown. No automatic hardware command is sent from here.</p>
-            <div class="runtime-list">
-              <div>Status: <b id="runtimeShutdownStatus">loading</b></div>
-              <div>Stop local launchers on console shutdown: <b id="runtimeShutdownTerminate">loading</b></div>
-              <div>Last cleanup: <b id="runtimeShutdownLast">loading</b></div>
-              <div id="runtimeShutdownSummary" class="runtime-path">loading</div>
+            <div class="runtime-card wide">
+              <h3>Internal operator/action log</h3>
+              <p class="card-hint">Persistent operator_console.jsonl for internal console actions, API results, recovery/debug traces, and CSV write warnings. Use the Observation log CSV for observer-facing notes.</p>
+              <div class="runtime-list">
+                <div class="runtime-path" title="internal operator/action JSONL path">Path: <b id="runtimeOperatorLog">loading</b></div>
+                <div class="mini-actions">
+                  <wa-button id="loadOperatorLog" variant="neutral" appearance="filled-outlined" title="Show the persistent internal operator/action JSONL tail here">Show latest internal log</wa-button>
+                </div>
+                <div id="runtimeOperatorLogText" class="log-browser-text">Click &ldquo;Show latest internal log&rdquo; to display recent internal console actions and debug traces.</div>
+              </div>
+            </div>
+            <div class="runtime-card">
+              <h3>Self-check</h3>
+              <p class="card-hint">Read-only console self-check. It does not move hardware.</p>
+              <div class="runtime-list">
+                <div>Status: <b id="runtimeSelfCheckStatus">not run</b></div>
+                <div id="runtimeSelfCheckSummary" class="runtime-path">Run self-check before live operation.</div>
+                <div class="mini-actions">
+                  <wa-button id="runSelfCheck" variant="neutral" appearance="filled-outlined" title="Run read-only console self-checks; no telescope command is sent">Run self-check</wa-button>
+                </div>
+              </div>
+            </div>
+            <div class="runtime-card">
+              <h3>Shutdown cleanup</h3>
+              <p class="card-hint">What this console would clean up on shutdown. No automatic hardware command is sent from here.</p>
+              <div class="runtime-list">
+                <div>Status: <b id="runtimeShutdownStatus">loading</b></div>
+                <div>Stop local launchers on console shutdown: <b id="runtimeShutdownTerminate">loading</b></div>
+                <div>Last cleanup: <b id="runtimeShutdownLast">loading</b></div>
+                <div id="runtimeShutdownSummary" class="runtime-path">loading</div>
+              </div>
             </div>
           </div>
+        </wa-details>
+      </wa-card>
+
+      <wa-card class="card" id="ntpCard" with-header>
+        <div slot="header" class="card-head">
+          <div class="titles"><h2>NTP offsets</h2><span class="hint">warn &gt; 1 ms</span></div>
+          <div class="head-right"><span class="hint-text" id="ntpCheckedAt"></span></div>
         </div>
-      </details>
+        <div class="ntp-grid" id="ntpOffsets"><span class="hint-text">Waiting for NTP health&hellip;</span></div>
+      </wa-card>
     </div>
-  </section>
+  </div>
+
+  <wa-dialog id="obsChooserModal" class="obs-chooser" label="Choose NECST-side obs file" with-footer light-dismiss aria-label="Choose NECST-side obs file">
+    <p class="hint-text" style="margin:0 0 10px">This behaves like a file chooser for the filesystem visible to the console process.</p>
+    <div aria-label="NECST-side file chooser">
+      <div class="file-chooser-toolbar">
+        <wa-button id="serverObsHome" variant="neutral" appearance="filled-outlined" class="compact" type="button" title="Return to the selected location.">Home</wa-button>
+        <wa-button id="serverObsUp" variant="neutral" appearance="filled-outlined" class="compact" type="button" title="Move to the parent directory.">Up</wa-button>
+        <wa-button id="refreshServerObs" variant="neutral" appearance="filled-outlined" class="compact" type="button" title="Refresh the NECST-side directory listing.">Refresh</wa-button>
+        <select id="serverObsRoot" class="native" title="Quick locations visible to the console process."></select>
+      </div>
+      <div class="file-chooser-path">
+        <wa-input value="" id="serverObsDir" placeholder="type or browse a folder visible to the console" title="Directory to list on the NECST/console side. This is not the browser PC path."></wa-input>
+        <wa-button id="goServerObsDir" variant="neutral" appearance="filled-outlined" type="button" title="Open the typed NECST-side folder.">Open</wa-button>
+      </div>
+      <div id="serverObsFiles" class="server-file-browser" role="listbox" aria-label="NECST-side files">
+        <div class="file-empty">Loading...</div>
+      </div>
+    </div>
+    <div slot="footer" class="dialog-footer">
+      <small id="serverObsInfo">NECST-side file chooser: not loaded</small>
+      <span class="actions">
+        <wa-button id="closeObsChooser" variant="neutral" appearance="filled-outlined" type="button">Close</wa-button>
+        <wa-button id="useSelectedObs" variant="brand" appearance="accent" type="button" disabled>Use selected file</wa-button>
+      </span>
+    </div>
+  </wa-dialog>
+
+  <div class="page-foot">NECST Operator Console Demo &middot; standalone layout preview / no ROS / no telescope command</div>
 </main>
 <script>
 const qs = (id) => document.getElementById(id);
@@ -1235,9 +1027,12 @@ const state = {
   liveActions: {guarded: false, enabled: false},
   lastSelfCheck: null,
   lastStatus: null,
+  timeSync: null,
   pendingOperation: null,
   currentOperation: {phase: 'ready', kind: 'idle', label: 'READY'},
   lastActionResponse: null,
+  lastAntennaRemoteResult: null,
+  antennaModeChange: null,
   demoObsBrowser: false,
   selectedObsPath: "",
   progressLaunch: {active: false, openedUrl: "", message: ""}
@@ -1251,6 +1046,7 @@ const PERSISTED_FORM_FIELDS = [
   'targetKind', 'targetName', 'coord1', 'coord2', 'offsetFrame', 'offsetX', 'offsetY', 'cosCorrection',
   'rskyN', 'rskyInteg', 'rskyCh',
   'skydipInteg', 'skydipCh', 'skydipTpRange',
+  'allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl',
   'obsLogUser', 'obsLogPrefix', 'obsLogOpenPath'
 ];
 function storageKeyForField(id) { return FORM_STORAGE_PREFIX + id; }
@@ -1355,6 +1151,40 @@ function runSkydipFromUi() {
   return api('run_skydip', prepared.params, 'skydip');
 }
 
+function updateAllanSaveUi() {
+  const useObs = qs('allanSave').value === 'obs';
+  qs('allanCh').hidden = useObs;
+  qs('allanObsBlock').hidden = !useObs;
+}
+function allanParamsFromUi() {
+  const value = id => String(qs(id).value || '').trim();
+  const useObs = value('allanSave') === 'obs';
+  const params = {
+    load: value('allanLoad'), time_min: value('allanTime'), settle: value('allanSettle'), cal: value('allanCal'),
+    ch: useObs ? '' : value('allanCh'), obs: useObs ? value('allanObs') : '', az: value('allanAz'), el: value('allanEl')
+  };
+  if (!(numberOrNaN(params.time_min) > 0)) return {ok: false, reason: 'time must be positive.'};
+  if (!(numberOrNaN(params.settle) >= 0)) return {ok: false, reason: 'settle must be 0 or more.'};
+  if (!(numberOrNaN(params.cal) >= 0)) return {ok: false, reason: 'cal must be 0 or more.'};
+  if (useObs && !/\.(obs|toml)$/i.test(params.obs)) return {ok: false, reason: 'Enter an .obs or .toml file on the NECST side.'};
+  const ch = numberOrNaN(params.ch);
+  if (params.ch && !(Number.isInteger(ch) && ch > 0 && Number.isInteger(Math.log2(ch)))) return {ok: false, reason: 'channel must be a power of 2.'};
+  if (Boolean(params.az) !== Boolean(params.el)) return {ok: false, reason: 'Enter both Az and El, or leave both empty.'};
+  if (params.az && !(finite(Number(params.az)) && finite(Number(params.el)))) return {ok: false, reason: 'Az and El must be numbers.'};
+  return {ok: true, params};
+}
+function showAllanError(reason) {
+  qs('allanError').hidden = !reason;
+  qs('allanError').textContent = reason || '';
+}
+async function runAllanFromUi() {
+  const prepared = allanParamsFromUi();
+  showAllanError(prepared.reason);
+  if (!prepared.ok) return;
+  const data = await api('run_allan', prepared.params, 'allan');
+  if (data && data.ok === false) showAllanError(data.reason || data.message || 'Not started. See the log.');
+}
+
 function parseSexagesimalAngle(value, isRa) {
   const raw = String(value || '').trim();
   if (!raw) return {ok: false, reason: 'empty coordinate'};
@@ -1403,6 +1233,64 @@ function setText(id, text) {
   const el = qs(id);
   if (el) el.textContent = text;
 }
+// Client-side notices (progress launch, copy buttons).  Without this, `log` resolves
+// to the <div id="log"> element and every log(...) call throws.
+function log(ok, message) {
+  try { (ok ? console.info : console.warn)(message); } catch (_) {}
+  // Also show the notice on the page: the server-side Operation log is
+  // re-rendered on every refresh, so client-only notices go to a toast.
+  try {
+    let box = document.getElementById('clientNotices');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'clientNotices';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:1000;display:flex;flex-direction:column;gap:8px;max-width:min(440px,calc(100vw - 32px));';
+      document.body.appendChild(box);
+    }
+    const item = document.createElement('div');
+    item.textContent = String(message);
+    item.style.cssText = 'padding:10px 14px;border-radius:8px;font-size:var(--necst-fs-body,14px);color:var(--necst-text,#eef0f3);'
+      + (ok ? 'background:var(--necst-surface-2,#22262c);border:1px solid var(--necst-border,#343941);'
+            : 'background:var(--necst-warning-quiet,#42300d);border:1px solid var(--necst-warning-border,#805e1a);');
+    box.appendChild(item);
+    setTimeout(() => item.remove(), ok ? 4000 : 8000);
+  } catch (_) {}
+}
+// Tell the progress page where this console lives, for its "Console" link.
+function withConsoleParam(url) {
+  try {
+    const u = new URL(url, window.location.href);
+    u.searchParams.set('console', window.location.origin + '/');
+    return u.toString();
+  } catch (_) {
+    return url;
+  }
+}
+// Status badges are Web Awesome <wa-badge>.  kind: ok | warn | bad | brand | info/neutral.
+const BADGE_VARIANT = {ok: 'success', warn: 'warning', bad: 'danger', brand: 'brand', info: 'neutral', neutral: 'neutral'};
+function badgeHtml(kind, escapedText, extraClass) {
+  const cls = extraClass ? ` class="${extraClass}"` : '';
+  return `<wa-badge variant="${BADGE_VARIANT[kind] || 'neutral'}" pill${cls}>${escapedText}</wa-badge>`;
+}
+function setBadge(elOrId, kind, text) {
+  const el = typeof elOrId === 'string' ? qs(elOrId) : elOrId;
+  if (!el) return;
+  el.setAttribute('variant', BADGE_VARIANT[kind] || 'neutral');
+  if (text !== undefined) el.textContent = text;
+}
+function stripItem(kind, label, text) {
+  const cls = kind === 'warn' ? ' is-warn' : (kind === 'bad' ? ' is-bad' : '');
+  return {cls, html: `${badgeHtml(kind, escapeHtml(label))}${text ? `<span class="strip-text">${escapeHtml(text)}</span>` : ''}`};
+}
+function setStripItem(id, kind, label, text) {
+  const el = qs(id);
+  if (!el) return;
+  const item = stripItem(kind, label, text);
+  el.className = 'strip-item' + item.cls;
+  el.innerHTML = item.html;
+}
 function setDisabled(id, disabled) {
   const el = qs(id);
   if (el) el.disabled = Boolean(disabled);
@@ -1429,11 +1317,12 @@ function processMatchesKind(record, kind) {
   if (k === 'observation') return haystack.includes('observation') || haystack.includes('start_observation');
   if (k === 'rsky') return haystack.includes('rsky');
   if (k === 'skydip') return haystack.includes('skydip');
-  if (k === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip');
+  if (k === 'allan') return haystack.includes('allan');
+  if (k === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip') || haystack.includes('allan');
   return haystack.includes(k);
 }
 function matchingRecentFinalProcess(data, pending) {
-  if (!pending || !['observation', 'rsky', 'skydip', 'calibration'].includes(pending.kind)) return null;
+  if (!pending || !['observation', 'rsky', 'skydip', 'allan', 'calibration'].includes(pending.kind)) return null;
   const records = Array.isArray(data && data.processes) ? data.processes : [];
   const startedAt = Number(pending.startedAt || 0) / 1000.0;
   const candidates = records.filter(r => {
@@ -1468,6 +1357,7 @@ function exclusiveStartActionKind(action) {
   if (a === 'mount_move') return 'mount';
   if (a === 'run_rsky') return 'rsky';
   if (a === 'run_skydip') return 'skydip';
+  if (a === 'run_allan') return 'allan';
   if (a === 'start_tracking') return 'tracking';
   return '';
 }
@@ -1571,7 +1461,10 @@ function actualOperationFromStatus(data) {
     };
   }
   const obsActive = sys === 'observing' || (!finalOrIdle && task.includes('observation')) || (!finalOrIdle && Boolean(progress.observation_running)) || (!finalOrIdle && processCategoryActive(data, 'observation'));
-  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (task.includes('rsky') || task.includes('skydip'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
+  // The task may only say HOT or SKY, so use the type of the running observation too.
+  const calType = finalOrIdle ? '' : lowerText(data.operator_status?.observation?.type || '');
+  const calText = `${task} ${['rsky', 'skydip', 'allan'].includes(calType) ? calType : ''}`;
+  const calActive = sys === 'calibrating' || (!finalOrIdle && manual === 'calibration') || (!finalOrIdle && (calText.includes('rsky') || calText.includes('skydip') || calText.includes('allan'))) || (!finalOrIdle && processCategoryActive(data, 'calibration'));
   const explicitTrackingActive = task.includes('target tracking');
   const atTargetIdle = Boolean((data.mount_target_reached || data.mount_hold_at_target) && data.motion_live_active === false);
   const commandTargetReached = mountPendingReached(data || {}, {kind: 'mount', targetAz: data.command_az, targetEl: data.command_el});
@@ -1583,8 +1476,8 @@ function actualOperationFromStatus(data) {
     return {phase: 'running', kind: 'observation', label: 'OBSERVATION RUNNING', detail: 'Observation execution is confirmed by status/progress/launcher state.'};
   }
   if (calActive) {
-    const kind = task.includes('skydip') ? 'skydip' : (task.includes('rsky') ? 'rsky' : 'calibration');
-    const label = kind === 'skydip' ? 'SKYDIP RUNNING' : (kind === 'rsky' ? 'RSKY RUNNING' : 'CALIBRATION RUNNING');
+    const kind = calText.includes('skydip') ? 'skydip' : (calText.includes('rsky') ? 'rsky' : (calText.includes('allan') ? 'allan' : 'calibration'));
+    const label = kind === 'skydip' ? 'SKYDIP RUNNING' : (kind === 'rsky' ? 'RSKY RUNNING' : (kind === 'allan' ? 'ALLAN RUNNING' : 'CALIBRATION RUNNING'));
     return {phase: 'running', kind, label, detail: 'Calibration execution is confirmed by status or launcher state.'};
   }
   if (mountActive) {
@@ -1604,6 +1497,7 @@ function pendingLabel(pending) {
     mount: ['MOUNT COMMAND SENT', 'Mount command was accepted; waiting for motion confirmation.'],
     rsky: ['STARTING RSKY...', 'RSky command was accepted; waiting for calibration status/launcher confirmation.'],
     skydip: ['STARTING SKYDIP...', 'SkyDip command was accepted; waiting for calibration status/launcher confirmation.'],
+    allan: ['STARTING ALLAN...', 'Allan variance command was accepted; waiting for calibration status/launcher confirmation.'],
     tracking: ['STARTING TRACKING...', 'Tracking command was accepted; waiting for tracking status confirmation.'],
     stop: ['STOP REQUESTED...', 'STOP was sent; waiting for idle status.'],
     abort: ['ABORT REQUESTED...', 'ABORT was sent; waiting for idle status.']
@@ -1660,7 +1554,7 @@ function deriveOperationState(data) {
       return {phase: 'ready', kind: 'idle', label: 'READY', detail: 'Mount command is complete or no motion was needed; Current Az/El matches the requested target.'};
     }
     if (actual.phase === 'running') {
-      if (pending.kind === actual.kind || pending.kind === 'observation' || pending.kind === 'rsky' || pending.kind === 'skydip' || pending.kind === 'mount' || pending.kind === 'tracking') {
+      if (pending.kind === actual.kind || pending.kind === 'observation' || pending.kind === 'rsky' || pending.kind === 'skydip' || pending.kind === 'allan' || pending.kind === 'mount' || pending.kind === 'tracking') {
         state.pendingOperation = null;
       }
       return actual;
@@ -1711,6 +1605,8 @@ function setActionButtonCurrent(id, active, currentText, normalText) {
   el.classList.toggle('primary', Boolean(active));
   el.classList.toggle('secondary', !active);
   el.classList.toggle('selected', Boolean(active));
+  el.setAttribute('variant', active ? 'brand' : 'neutral');
+  el.setAttribute('appearance', active ? 'accent' : 'filled-outlined');
   el.setAttribute('aria-pressed', active ? 'true' : 'false');
   if (currentText || normalText) el.textContent = active ? currentText : normalText;
 }
@@ -1727,6 +1623,73 @@ function updateChopperButtons(chopper) {
   const outButton = qs('chopperOut');
   if (inButton) inButton.title = isIn ? 'Current chopper state is IN.' : 'Move chopper to IN.';
   if (outButton) outButton.title = isOut ? 'Current chopper state is OUT.' : 'Move chopper to OUT.';
+}
+
+function updateAntennaRemoteStatus(remoteStatus) {
+  const status = remoteStatus || {};
+  const remote = status.remote;
+  const requestedLabel = remote === true ? 'REMOTE requested' : (remote === false ? 'LOCAL requested' : 'unknown');
+  const confirmed = status.physical_state_confirmed === true;
+  const lastResult = state.lastAntennaRemoteResult || {};
+  const failed = lastResult.status === 'error';
+  const simulated = lastResult.status === 'simulated';
+  const pending = lastResult.status === 'pending';
+  const succeeded = lastResult.status === 'success';
+  const requestedMode = lastResult.remote === true ? 'REMOTE' : (lastResult.remote === false ? 'LOCAL' : 'unknown');
+  const topicMode = remote === true ? 'REMOTE' : (remote === false ? 'LOCAL' : 'unknown');
+  const el = qs('antennaRemoteStatus');
+  if (el) {
+    el.textContent = failed
+      ? `ERROR requesting ${requestedMode} · last DO: ${requestedLabel}`
+      : (pending
+        ? `REQUESTING ${lastResult.remote === true ? 'REMOTE' : 'LOCAL'}...`
+        : (succeeded
+          ? `${requestedMode} accepted · current DO: ${topicMode}`
+          : (simulated ? 'SIMULATED · DO unchanged' : `${requestedLabel}${confirmed ? '' : ' (DO request only)'}`)));
+    el.classList.toggle('bad', failed);
+    el.classList.toggle('warn', pending);
+    el.title = failed ? String(lastResult.reason || 'Remote switch request failed') : '';
+  }
+  const errorEl = qs('antennaRemoteError');
+  if (errorEl) {
+    if (failed) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice bad';
+      errorEl.textContent = `${requestedMode} request failed: ${lastResult.reason || 'unknown error'}`;
+    } else if (simulated) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Dry run only: ${lastResult.reason || 'no DO output was written'}`;
+    } else if (pending) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `Waiting for the ${requestedMode} service response. The DO output has not been confirmed.`;
+    } else if (succeeded && typeof remote === 'boolean' && remote !== lastResult.remote) {
+      errorEl.hidden = false;
+      errorEl.className = 'notice warn';
+      errorEl.textContent = `${requestedMode} service request succeeded, but the latest DO status Topic still reports ${topicMode}.`;
+    } else {
+      errorEl.hidden = true;
+      errorEl.className = 'notice';
+      errorEl.textContent = '';
+    }
+  }
+  setBadge('antennaRemoteBadge', remote === true ? 'ok' : (remote === false ? 'info' : 'neutral'), remote === true ? 'Remote ON' : (remote === false ? 'Remote OFF' : 'unknown'));
+  setActionButtonCurrent('antennaLocal', remote === false, 'LOCAL (current request)', 'LOCAL (Remote OFF)');
+  setActionButtonCurrent('antennaRemote', remote === true, 'REMOTE (current request)', 'REMOTE (Remote ON)');
+}
+
+function restoreAntennaRemoteResult(data) {
+  if (state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending') return;
+  const entries = Array.isArray(data && data.log) ? data.log : [];
+  const entry = entries.find(item => item && item.action === 'set_antenna_remote');
+  if (!entry) return;
+  const result = entry.data && typeof entry.data === 'object' ? entry.data : {};
+  state.lastAntennaRemoteResult = {
+    status: result.dry_run === true ? 'simulated' : (entry.ok === true ? 'success' : 'error'),
+    remote: typeof result.remote === 'boolean' ? result.remote : undefined,
+    reason: String(entry.message || '')
+  };
 }
 
 function basenameFromPath(path) {
@@ -1756,6 +1719,8 @@ function updateObservationOutputBox(data) {
   if (!box || !nameEl || !metaEl) return;
   const info = observationOutputInfo(data || {});
   const hasName = Boolean(info.directoryName);
+  const tileCopyBtn = qs('copyObsTileDir');
+  if (tileCopyBtn) tileCopyBtn.hidden = !hasName;
   box.classList.toggle('visible', hasName);
   nameEl.textContent = hasName ? info.directoryName : 'not available yet';
   nameEl.title = hasName ? 'Directory name copied by the Copy button.' : 'Observation data directory is not available yet.';
@@ -1770,7 +1735,8 @@ function updateObservationOutputBox(data) {
     copyBtn.title = hasName ? 'Copy the directory name for analysis notebooks.' : 'No observation data directory is available yet.';
   }
 }
-async function copyObservationOutputDir() {
+async function copyObservationOutputDir(event) {
+  const btn = (event && event.currentTarget) || qs('copyObsOutputDir');
   const info = observationOutputInfo(state.lastStatus || {});
   const value = info.directoryName;
   if (!value) {
@@ -1781,7 +1747,6 @@ async function copyObservationOutputDir() {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(value);
       log(true, `Copied observation directory name: ${value}`);
-      const btn = qs('copyObsOutputDir');
       if (btn) {
         const old = btn.textContent;
         btn.textContent = 'Copied';
@@ -1808,7 +1773,7 @@ function updateProgressLaunchButton(data) {
   if (!btn) return;
   const snap = progressMonitorSnapshot(data || state.lastStatus || {});
   if (state.progressLaunch.active) {
-    btn.textContent = 'Starting progress...';
+    btn.textContent = 'Starting\u2026';
     btn.disabled = true;
     btn.classList.add('selected');
     btn.title = 'Waiting for the progress monitor server to become reachable.';
@@ -1816,18 +1781,19 @@ function updateProgressLaunchButton(data) {
   }
   btn.disabled = false;
   btn.classList.remove('selected');
+  // The nav item stays short ("Progress"); the full state is in the tooltip.
   if (snap.ready) {
-    btn.textContent = 'Open progress monitor';
-    btn.title = `Progress monitor is reachable: ${snap.url || 'URL unknown'}`;
+    btn.textContent = 'Progress \u2197';
+    btn.title = `Open progress monitor. Progress monitor is reachable: ${snap.url || 'URL unknown'}`;
   } else if (snap.starting) {
-    btn.textContent = 'Progress starting...';
+    btn.textContent = 'Progress starting\u2026';
     btn.title = snap.message || 'Progress monitor process is starting; click to retry opening when ready.';
   } else if (snap.failed) {
-    btn.textContent = 'Retry progress monitor';
+    btn.textContent = 'Retry progress';
     btn.title = snap.message || 'Progress monitor failed or exited; click to retry launch.';
   } else {
-    btn.textContent = 'Launch progress monitor';
-    btn.title = 'Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.';
+    btn.textContent = 'Progress \u2197';
+    btn.title = 'Launch progress monitor. Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.';
   }
 }
 function setProgressLaunchMessage(kind, text) {
@@ -1856,7 +1822,7 @@ async function waitForProgressReady(initialUrl) {
         state.progressLaunch.active = false;
         updateProgressLaunchButton(state.lastStatus || {});
         setProgressLaunchMessage('ok', 'Progress monitor is ready. Opening it now.');
-        window.open(lastUrl, '_blank');
+        window.open(withConsoleParam(lastUrl), '_blank');
         return true;
       }
       if (snap.failed && !snap.starting) break;
@@ -1866,13 +1832,13 @@ async function waitForProgressReady(initialUrl) {
     updateProgressLaunchButton(state.lastStatus || {});
   }
   setProgressLaunchMessage('bad', `Progress monitor is not reachable yet. ${lastMessage}. Try Open/Retry or inspect progress logs.`);
-  if (lastUrl) window.open(lastUrl, '_blank');
+  if (lastUrl) window.open(withConsoleParam(lastUrl), '_blank');
   return false;
 }
 async function launchOrOpenProgress() {
   const existing = progressMonitorSnapshot(state.lastStatus || {});
   if (existing.ready && existing.url) {
-    window.open(existing.url, '_blank');
+    window.open(withConsoleParam(existing.url), '_blank');
     return;
   }
   state.progressLaunch.active = true;
@@ -1898,38 +1864,53 @@ function applyOperationUi(op) {
     banner.classList.remove('ready', 'starting', 'running', 'attention');
     banner.classList.add(op.phase === 'ready' ? 'ready' : op.phase);
   }
-  setText('systemStateLabel', op.label || 'READY');
-  setText('systemStateDetail', op.detail || '');
+  // Tile shows the short head ("Attention"); the remainder of the label and the
+  // detail go to the sub line so no information is dropped.
+  const fullLabel = String(op.label || 'READY');
+  const colon = fullLabel.indexOf(':');
+  const headLabel = (colon >= 0 ? fullLabel.slice(0, colon) : fullLabel).trim();
+  const tailLabel = colon >= 0 ? fullLabel.slice(colon + 1).trim() : '';
+  const tailSentence = tailLabel ? tailLabel.charAt(0).toUpperCase() + tailLabel.slice(1).toLowerCase() + '. ' : '';
+  setText('systemStateLabel', headLabel || 'READY');
+  setText('systemStateDetail', tailSentence + (op.detail || ''));
+  const sysEl = qs('systemStateLabel');
+  if (sysEl) sysEl.title = fullLabel;
+  setBadge('systemBadge', op.phase === 'attention' ? 'bad' : (op.phase === 'running' ? 'warn' : (op.phase === 'starting' ? 'brand' : 'ok')),
+    op.phase === 'attention' ? 'Attention' : (op.phase === 'running' ? 'Running' : (op.phase === 'starting' ? 'Starting' : 'OK')));
   const isObs = op.kind === 'observation';
   const isMount = op.kind === 'mount';
-  const isCal = ['rsky', 'skydip', 'calibration'].includes(op.kind);
+  const isCal = ['rsky', 'skydip', 'allan', 'calibration'].includes(op.kind);
   setCardState('observationCard', isObs ? op.phase : 'ready');
   setCardState('manualCard', (isMount || isCal || op.kind === 'tracking') ? op.phase : 'ready');
   setCardState('rskyCard', (op.kind === 'rsky' || op.kind === 'calibration') ? op.phase : 'ready');
   setCardState('skydipCard', (op.kind === 'skydip' || op.kind === 'calibration') ? op.phase : 'ready');
+  setCardState('allanCard', (op.kind === 'allan' || op.kind === 'calibration') ? op.phase : 'ready');
   setButtonText('startObs', isObs ? (op.phase === 'running' ? 'Running...' : (op.phase === 'starting' ? 'Starting...' : (op.phase === 'attention' ? 'Attention' : 'Start observation'))) : 'Start observation');
   setButtonText('moveMount', isMount ? (op.phase === 'running' ? 'Moving...' : (op.phase === 'starting' ? 'Command sent...' : (op.phase === 'attention' ? 'Check mount' : 'Move mount'))) : 'Move mount');
   setButtonText('runRsky', op.kind === 'rsky' ? (op.phase === 'running' ? 'RSky running...' : (op.phase === 'starting' ? 'Starting RSky...' : (op.phase === 'attention' ? 'Attention' : 'Run RSky'))) : 'Run RSky');
   setButtonText('runSkydip', op.kind === 'skydip' ? (op.phase === 'running' ? 'SkyDip running...' : (op.phase === 'starting' ? 'Starting SkyDip...' : (op.phase === 'attention' ? 'Attention' : 'Run SkyDip'))) : 'Run SkyDip');
+  setButtonText('runAllan', op.kind === 'allan' ? (op.phase === 'running' ? 'Allan running...' : (op.phase === 'starting' ? 'Starting Allan...' : (op.phase === 'attention' ? 'Attention' : 'Run Allan'))) : 'Run Allan');
   setButtonBusyClass('startObs', isObs ? op.phase : 'ready');
   setButtonBusyClass('moveMount', isMount ? op.phase : 'ready');
   setButtonBusyClass('runRsky', op.kind === 'rsky' ? op.phase : 'ready');
   setButtonBusyClass('runSkydip', op.kind === 'skydip' ? op.phase : 'ready');
+  setButtonBusyClass('runAllan', op.kind === 'allan' ? op.phase : 'ready');
   enforceOperationLocks();
 }
+const ALLAN_FIELDS = ['allanLoad', 'allanTime', 'allanSave', 'allanCh', 'allanObs', 'allanBrowseObs', 'allanUseObs', 'allanSettle', 'allanCal', 'allanAz', 'allanEl'];
 function enforceOperationLocks() {
   const op = state.currentOperation || {phase: 'ready', kind: 'idle'};
   const locked = operationLocksActive(op);
   const lockIds = [
     'startObs', 'checkObs', 'dryRunObs', 'openObsChooser', 'previewCurrentObs',
     'recentDir', 'obsFilename', 'obsMode', 'obsChannel', 'obsPreview', 'obsFile',
-    'moveMount', 'dryRunMount', 'startTracking', 'runRsky', 'runSkydip',
+    'moveMount', 'dryRunMount', 'startTracking', 'runRsky', 'runSkydip', 'runAllan', ...ALLAN_FIELDS,
     'rskyN', 'rskyInteg', 'rskyCh', 'skydipInteg', 'skydipCh', 'skydipTpRange'
   ];
   const formOnlyIds = [
     'openObsChooser', 'previewCurrentObs', 'recentDir', 'obsFilename', 'obsMode',
     'obsChannel', 'obsPreview', 'obsFile', 'rskyN', 'rskyInteg', 'rskyCh',
-    'skydipInteg', 'skydipCh', 'skydipTpRange'
+    'skydipInteg', 'skydipCh', 'skydipTpRange', ...ALLAN_FIELDS
   ];
   if (locked) {
     lockIds.forEach(id => setDisabled(id, true));
@@ -1964,42 +1945,158 @@ function healthClass(value) {
   if (text === 'DEGRADED' || text === 'UNKNOWN') return 'warn';
   return 'info';
 }
+function formatNtpOffsetUs(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) ? `${(ms * 1000).toFixed(0)} µs` : '—';
+}
+function formatNtpSignedUs(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
+  const us = Math.round(ms * 1000);
+  return `${us >= 0 ? '+' : '−'}${Math.abs(us)} µs`;
+}
+function ntpOffsetTextUs(value) {
+  return String(value ?? '').replace(/(offset\s+)([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s+ms\b/gi, (_, prefix, ms) => prefix + formatNtpOffsetUs(Number(ms)));
+}
+// NTP health for the header strip, the Health tile, the NTP offsets card and the node-health details.
+function ntpHealthView(payload) {
+  const enabled = payload?.enabled !== false;
+  const statusLabel = value => ({ok:'OK', warn:'WARN', bad:'NG', unknown:'UNKNOWN'}[value] || 'UNKNOWN');
+  const statusKind = label => ({OK:'ok', WARN:'warn', NG:'bad', UNKNOWN:'warn', OFF:'info'}[label] || 'warn');
+  const label = enabled ? statusLabel(payload?.status) : 'OFF';
+  const kind = payload ? statusKind(label) : 'info';
+  const hosts = Array.isArray(payload?.hosts) ? payload.hosts : [];
+  let text = '';
+  if (!payload) {
+    text = 'waiting…';
+  } else if (!enabled) {
+    text = 'disabled';
+  } else if (hosts.length) {
+    const okCount = hosts.filter(h => h.status === 'ok').length;
+    const offsets = hosts.map(h => h.offset_ms).filter(v => typeof v === 'number' && Number.isFinite(v));
+    const maxUs = offsets.length ? Math.max(...offsets.map(v => Math.abs(v * 1000))) : null;
+    if (kind === 'ok') {
+      text = `${okCount} / ${hosts.length}${maxUs === null ? '' : ` · max ${maxUs.toFixed(0)} µs`}`;
+    } else {
+      const bad = hosts.filter(h => h.status !== 'ok').sort((a, b) => Math.abs(Number(b.offset_ms) || 0) - Math.abs(Number(a.offset_ms) || 0))[0];
+      text = bad ? `${bad.name || bad.host || 'host'} ${formatNtpSignedUs(bad.offset_ms)}` : `${okCount} / ${hosts.length}`;
+    }
+  } else {
+    text = ntpOffsetTextUs(payload?.summary || label);
+  }
+  let details;
+  if (!enabled) {
+    details = '<div class="node-health-note">NTP monitoring is disabled.</div>';
+  } else {
+    const rows = hosts.map(host => {
+      const mark = statusLabel(host.status);
+      const offset = formatNtpOffsetUs(host.offset_ms);
+      const info = [host.host, host.method, offset, host.source ? `source: ${host.source}` : '', ntpOffsetTextUs(host.reason)].filter(Boolean).join(' / ');
+      return `<div class="node-health-row">${badgeHtml(statusKind(mark), escapeHtml(mark), 'nodot')}<b>${escapeHtml(host.name || host.host || 'host')}</b><span class="name">${escapeHtml(info)}</span></div>`;
+    }).join('');
+    const checked = typeof payload?.checked_at_unix === 'number' && Number.isFinite(payload.checked_at_unix) ? new Date(payload.checked_at_unix * 1000).toISOString() : '';
+    const summary = escapeHtml(ntpOffsetTextUs(payload?.summary || 'Waiting for NTP health'));
+    details = `<b>NTP / Time sync: ${escapeHtml(label)}</b><div class="node-health-note">${summary}${checked ? ` / Last checked: ${escapeHtml(checked)}` : ''}</div>${rows}`;
+  }
+  return {kind, label, text, details, hosts, enabled};
+}
+function renderNtpOffsets(payload) {
+  const el = qs('ntpOffsets');
+  const checkedEl = qs('ntpCheckedAt');
+  if (!el) return;
+  if (!payload) { el.innerHTML = '<span class="hint-text">Waiting for NTP health…</span>'; return; }
+  const view = ntpHealthView(payload);
+  if (!view.enabled) {
+    el.innerHTML = '<span class="hint-text">NTP monitoring is disabled.</span>';
+  } else if (!view.hosts.length) {
+    el.innerHTML = `<span class="hint-text">${escapeHtml(ntpOffsetTextUs(payload.summary || 'No NTP host reported.'))}</span>`;
+  } else {
+    el.innerHTML = view.hosts.map(h => {
+      const cls = h.status === 'ok' ? '' : (h.status === 'bad' ? ' bad' : ' warn');
+      const info = [h.host, h.method, h.source ? `source: ${h.source}` : '', ntpOffsetTextUs(h.reason)].filter(Boolean).join(' / ');
+      return `<div class="ntp-tile${cls}" title="${escapeHtml(info)}"><div class="n">${escapeHtml(h.name || h.host || 'host')}</div><div class="v">${escapeHtml(formatNtpSignedUs(h.offset_ms))}</div></div>`;
+    }).join('');
+  }
+  if (checkedEl) {
+    const t = typeof payload.checked_at_unix === 'number' && Number.isFinite(payload.checked_at_unix) ? new Date(payload.checked_at_unix * 1000).toISOString().slice(11, 19) + ' UTC' : '';
+    checkedEl.textContent = t;
+  }
+}
+function updateHealthTile() {
+  const data = state.lastStatus || {};
+  const issues = [];
+  let worst = 'ok';
+  const nh = data.node_health;
+  if (nh && nh.enabled === true) {
+    const sys = String(nh.system || '').toUpperCase();
+    if (sys === 'NG') { issues.push('ROS node down'); worst = 'bad'; }
+    else if (sys === 'DEGRADED' || sys === 'UNKNOWN') { issues.push('ROS nodes degraded'); if (worst !== 'bad') worst = 'warn'; }
+  }
+  const ntp = ntpHealthView(state.timeSync);
+  if (state.timeSync && ntp.enabled && ntp.kind !== 'ok') {
+    issues.push(ntp.kind === 'bad' ? 'NTP NG' : 'NTP offset');
+    if (ntp.kind === 'bad') worst = 'bad'; else if (worst !== 'bad') worst = 'warn';
+  }
+  const lt = data.live_telemetry;
+  if (lt && typeof lt === 'object' && Object.keys(lt).length && lt.requested !== false && lt.available === false) {
+    issues.push('telemetry unavailable');
+    if (worst !== 'bad') worst = 'warn';
+  }
+  const tile = qs('healthTile');
+  if (tile) { tile.classList.remove('warn', 'bad'); if (issues.length) tile.classList.add(worst); }
+  setText('healthTileValue', issues.length ? `${issues.length} issue${issues.length === 1 ? '' : 's'}` : (state.lastStatus ? 'All OK' : 'checking'));
+  setText('healthTileSub', issues.length ? issues.join(' · ') : 'nodes · telemetry · progress · NTP');
+  setBadge('healthBadge', issues.length ? worst : (state.lastStatus ? 'ok' : 'neutral'), issues.length ? (worst === 'bad' ? 'NG' : 'Warn') : (state.lastStatus ? 'OK' : '…'));
+}
+function shortNodeName(name) {
+  const parts = String(name ?? '').split('/').filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : String(name ?? '');
+}
 function renderNodeHealth(payload) {
   const box = qs('nodeHealthBox');
-  const summary = qs('nodeHealthSummary');
   const details = qs('nodeHealthDetails');
-  if (!box || !summary || !details) return;
+  if (!box || !details) return;
+  const ntp = ntpHealthView(state.timeSync);
+  box.hidden = false;
+  setStripItem('stripNtp', ntp.kind, 'NTP', ntp.text);
+  renderNtpOffsets(state.timeSync);
   if (!payload || payload.enabled !== true) {
-    box.hidden = true;
+    setStripItem('stripRos', 'info', 'ROS nodes', 'not monitored');
+    details.innerHTML = ntp.details;
+    updateHealthTile();
     return;
   }
-  box.hidden = false;
   const system = payload.system || 'UNKNOWN';
   const manual = payload.manual_mount || 'UNKNOWN';
   const observation = payload.observation || 'UNKNOWN';
   const missingRequired = Array.isArray(payload.missing_required) ? payload.missing_required : [];
   const missingOptional = Array.isArray(payload.missing_optional) ? payload.missing_optional : [];
   const missingText = missingRequired.length ? `Missing: ${missingRequired.slice(0, 4).join(', ')}${missingRequired.length > 4 ? ', ...' : ''}` : (missingOptional.length ? `Optional missing: ${missingOptional.slice(0, 4).join(', ')}${missingOptional.length > 4 ? ', ...' : ''}` : 'All configured nodes present');
-  summary.innerHTML = [
-    `<span class="badge ${healthClass(system)}">Node Health: ${escapeHtml(system)}</span>`,
-    `<span class="badge ${healthClass(manual)}">Manual mount: ${escapeHtml(manual)}</span>`,
-    `<span class="badge ${healthClass(observation)}">Observation: ${escapeHtml(observation)}</span>`,
-    `<span class="node-health-note">${escapeHtml(missingText)}</span>`
-  ].join('');
   const rows = Array.isArray(payload.nodes) ? payload.nodes : [];
+  const present = rows.filter(n => n.present === true).length;
+  const stripNote = [
+    rows.length ? `${present} / ${rows.length}` : '',
+    missingRequired.length ? `${shortNodeName(missingRequired[0])} down${missingRequired.length > 1 ? ` +${missingRequired.length - 1}` : ''}` : ''
+  ].filter(Boolean).join(' · ');
+  setStripItem('stripRos', healthClass(system), 'ROS nodes', stripNote);
   const rowHtml = rows.length ? rows.map(node => {
-    const present = node.present;
-    const cls = present === true ? 'ok' : (present === false ? 'bad' : 'warn');
-    const mark = present === true ? 'OK' : (present === false ? 'NG' : '--');
+    const isPresent = node.present;
+    const cls = isPresent === true ? 'ok' : (isPresent === false ? 'bad' : 'warn');
+    const mark = isPresent === true ? 'OK' : (isPresent === false ? 'NG' : '--');
     const label = node.label || node.name || 'node';
     const nodeClass = node.class || 'optional';
-    return `<div class="node-health-row"><span class="badge ${cls}">${mark}</span><b>${escapeHtml(label)}</b><span class="name">${escapeHtml(node.name || '')} <small>${escapeHtml(nodeClass)}</small></span></div>`;
+    return `<div class="node-health-row">${badgeHtml(cls, mark, 'nodot')}<b>${escapeHtml(label)}</b><span class="name">${escapeHtml(node.name || '')} <small>${escapeHtml(nodeClass)}</small></span></div>`;
   }).join('') : '<div class="node-health-note">No expected nodes are configured.</div>';
+  const badgeRow = `<div class="node-health-badges">${[
+    badgeHtml(healthClass(system), `Node Health: ${escapeHtml(system)}`),
+    badgeHtml(healthClass(manual), `Manual mount: ${escapeHtml(manual)}`),
+    badgeHtml(healthClass(observation), `Observation: ${escapeHtml(observation)}`),
+    `<span class="node-health-note">${escapeHtml(missingText)}</span>`
+  ].join('')}</div>`;
   const errorHtml = payload.error ? `<div class="node-health-note">Error: ${escapeHtml(payload.error)}</div>` : '';
   const warningHtml = Array.isArray(payload.config_warnings) && payload.config_warnings.length ? `<div class="node-health-note">Config warning: ${escapeHtml(payload.config_warnings.join('; '))}</div>` : '';
   const checkedHtml = payload.last_checked_utc ? `<div class="node-health-note">Last checked: ${escapeHtml(payload.last_checked_utc)} / poll ${escapeHtml(payload.poll_interval_sec ?? '')} sec</div>` : '';
   const noteHtml = payload.note ? `<div class="node-health-note">${escapeHtml(payload.note)}</div>` : '';
-  details.innerHTML = `${errorHtml}${warningHtml}${rowHtml}${checkedHtml}${noteHtml}`;
+  details.innerHTML = `${badgeRow}${errorHtml}${warningHtml}${rowHtml}${checkedHtml}${noteHtml}<hr style="border:0;border-top:1px solid var(--necst-border);margin:8px 0">${ntp.details}`;
+  updateHealthTile();
 }
 
 function parseProcessTime(p) {
@@ -2018,12 +2115,12 @@ function processIsActive(p) {
 function processMatchesCategory(p, category) {
   const haystack = [p && p.category, p && p.action, p && p.label, p && p.command].flat().join(' ').toLowerCase();
   if (category === 'observation') return haystack.includes('observation') || haystack.includes('obs') || haystack.includes('psw') || haystack.includes('otf');
-  if (category === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip');
+  if (category === 'calibration') return haystack.includes('calibration') || haystack.includes('rsky') || haystack.includes('skydip') || haystack.includes('allan');
   return false;
 }
 function renderProcessRows(processes) {
   const rows = sortedProcesses(processes);
-  if (rows.length === 0) return '<span style="color:var(--faint)">No local launcher process recorded.</span>';
+  if (rows.length === 0) return '<span class="hint-text">No local launcher process recorded.</span>';
   return rows.slice(0, 8).map((p, index) => {
     const rc = (p.returncode === null || p.returncode === undefined) ? '' : ` rc=${escapeHtml(p.returncode)}`;
     const pidValue = p.pid;
@@ -2033,11 +2130,11 @@ function renderProcessRows(processes) {
     const label = escapeHtml(p.label || p.action || 'launcher');
     const status = escapeHtml(p.status || 'unknown');
     const active = processIsActive(p);
-    const latest = index === 0 ? ' <span class="badge ok">latest</span>' : '';
+    const latest = index === 0 ? ' ' + badgeHtml('ok', 'latest', 'nodot') : '';
     const stdout = p.stdout_path ? `<div title="${escapeHtml(p.stdout_path)}">stdout: ${escapeHtml(p.stdout_path)}</div>` : '';
     const stderr = p.stderr_path ? `<div title="${escapeHtml(p.stderr_path)}">stderr: ${escapeHtml(p.stderr_path)}</div>` : '';
     const canTerminate = active && pidValue !== undefined;
-    const button = canTerminate ? `<button class="recovery-danger process-stop" data-pid="${escapeHtml(pidValue)}">Force-kill this local launcher</button>` : '';
+    const button = canTerminate ? `<wa-button variant="danger" appearance="filled-outlined" class="recovery-danger process-stop compact" data-pid="${escapeHtml(pidValue)}">Force-kill this local launcher</wa-button>` : '';
     return `<div class="process-row"><div class="process-title">${label}${latest}</div><div class="process-meta">${pid} · ${status}${rc} · ${started}${ended}</div>${stdout || stderr ? '<div class="process-log-paths">' + stdout + stderr + '</div>' : ''}${button}</div>`;
   }).join('');
 }
@@ -2059,7 +2156,7 @@ function renderLauncherLogChoices(processes) {
     if (p.stderr_path) choices.push({label, stream:'stderr', path:p.stderr_path, pid:p.pid, started, status, rc, pIndex});
   });
   if (!choices.length) {
-    el.innerHTML = '<span style="color:var(--faint)">No launcher log recorded.</span>';
+    el.innerHTML = '<span class="hint-text">No launcher log recorded.</span>';
     return;
   }
   el.innerHTML = choices.slice(0, 12).map((c, index) => {
@@ -2217,7 +2314,7 @@ function renderSelfCheck(result) {
   if (!statusEl || !summaryEl) return;
   if (!result) {
     statusEl.textContent = 'not run';
-    summaryEl.innerHTML = '<span style="color:var(--faint)">Run self-check before live operation.</span>';
+    summaryEl.innerHTML = '<span class="hint-text">Run self-check before live operation.</span>';
     return;
   }
   const summary = result.summary || {};
@@ -2228,7 +2325,7 @@ function renderSelfCheck(result) {
     const icon = item.ok ? (item.severity === 'warning' ? '⚠' : '✓') : '✗';
     const cls = item.ok ? (item.severity === 'warning' ? 'warn' : 'ok') : 'bad';
     return `<div><span class="${cls}">${icon}</span> <b>${escapeHtml(item.name)}</b>: ${escapeHtml(item.message)}</div>`;
-  }).join('') || '<span style="color:var(--faint)">No self-check details.</span>';
+  }).join('') || '<span class="hint-text">No self-check details.</span>';
 }
 function renderRuntime(data) {
   const site = data.site || {};
@@ -2288,13 +2385,39 @@ function renderRuntime(data) {
     shutdownEl.innerHTML = [
       launcher.message ? `Launchers: ${escapeHtml(launcher.message)}` : '',
       progress.message ? `Progress: ${escapeHtml(progress.message)}` : ''
-    ].filter(Boolean).join('<br>') || '<span style="color:var(--faint)">No shutdown cleanup has run in this console process.</span>';
+    ].filter(Boolean).join('<br>') || '<span class="hint-text">No shutdown cleanup has run in this console process.</span>';
   }
   renderSelfCheck(state.lastSelfCheck);
   const warnings = Array.isArray(data.warnings) ? data.warnings : [];
   const warnEl = qs('runtimeWarnings');
-  if (warnEl) warnEl.innerHTML = warnings.length ? warnings.map(w => `<div>⚠ ${String(w)}</div>`).join('') : '<span style="color:var(--ok)">No warning reported.</span>';
+  if (warnEl) warnEl.innerHTML = warnings.length ? warnings.map(w => `<div>⚠ ${String(w)}</div>`).join('') : '<span class="ok">No warning reported.</span>';
 }
+function antennaMotionBlockReason(data = state.lastStatus || {}) {
+  const caps = data.capabilities || state.capabilities || {};
+  if (caps.antenna_remote_switch !== true) return '';
+  const remoteStatus = ((data.live_telemetry || {}).antenna_remote_status || {});
+  const modeChange = state.antennaModeChange;
+  if (modeChange && modeChange.phase === 'pending') {
+    return 'LOCAL/REMOTE request is in progress. Antenna motion actions are disabled until the DO status is updated.';
+  }
+  if (modeChange && modeChange.phase === 'awaiting_status') {
+    if (remoteStatus.remote !== modeChange.remote) {
+      return `Waiting for the DO status Topic to report ${modeChange.remote ? 'REMOTE' : 'LOCAL'} before enabling antenna motion actions.`;
+    }
+    state.antennaModeChange = null;
+  }
+  const ageValue = remoteStatus.age_sec;
+  const ageSec = (ageValue === null || ageValue === undefined) ? NaN : Number(ageValue);
+  const fresh = Number.isFinite(ageSec) && ageSec <= 3.0;
+  if (!fresh || typeof remoteStatus.remote !== 'boolean') {
+    return 'LOCAL/REMOTE DO request status is unavailable or stale. Antenna motion actions are disabled until fresh status reports REMOTE. The physical switch position is not read back.';
+  }
+  if (remoteStatus.remote === false) {
+    return 'LOCAL was requested via the Remote DO output. Antenna motion actions are disabled until REMOTE is requested. The physical switch position is not read back.';
+  }
+  return '';
+}
+
 function applyCapabilities(data) {
   const caps = data.capabilities || {};
   const liveGuarded = Boolean((data.live_actions || {}).guarded);
@@ -2306,11 +2429,95 @@ function applyCapabilities(data) {
   setDisabled('chopperAlarmReset', maintDisabled);
   setDisabled('chopperHome', maintDisabled);
   setDisabled('chopperRecover', maintDisabled);
-  setDisabled('startTracking', liveGuarded || caps.target_tracking === false || qs('startTracking').disabled);
-  setDisabled('runRsky', liveGuarded || caps.rsky === false);
-  setDisabled('runSkydip', liveGuarded || caps.skydip === false);
-  if (caps.mount_move === false || liveGuarded) {
+  const manualState = String(data.manual_state || '').trim().toLowerCase();
+  const motionActive = Boolean(data.motion_live_active) || ['moving', 'tracking', 'calibration', 'observing sequence'].includes(manualState);
+  const antennaMotionReason = antennaMotionBlockReason(data);
+  const antennaMotionDisabled = Boolean(antennaMotionReason);
+  const antennaMotionNotice = qs('antennaMotionNotice');
+  if (antennaMotionNotice) {
+    antennaMotionNotice.hidden = !antennaMotionDisabled;
+    antennaMotionNotice.className = antennaMotionDisabled ? 'notice warn' : 'notice';
+    antennaMotionNotice.textContent = antennaMotionReason;
+  }
+  const controlStatus = ((data.live_telemetry || {}).antenna_control_status || {});
+  const controlStatusAge = Number(controlStatus.age_sec);
+  const controlStatusFresh = Number.isFinite(controlStatusAge) && controlStatusAge <= 2.0;
+  const antennaControlActive = controlStatusFresh && controlStatus.controlled === true;
+  const antennaControlUnknown = !controlStatusFresh;
+  const remoteRequestPending = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status === 'pending';
+  const remoteSwitchDisabled = Boolean(
+    caps.antenna_remote_switch === false || liveGuarded || motionActive ||
+    antennaControlActive || antennaControlUnknown || remoteRequestPending
+  );
+  const remoteDetails = qs('antennaRemoteDetails');
+  if (remoteDetails) remoteDetails.style.display = caps.antenna_remote_switch === false ? 'none' : '';
+  setDisabled('antennaLocal', remoteSwitchDisabled);
+  setDisabled('antennaRemote', remoteSwitchDisabled);
+  if (remoteRequestPending) {
+    qs('antennaLocal').title = 'Waiting for the previous LOCAL/REMOTE service request to finish.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (motionActive) {
+    qs('antennaLocal').title = 'Stop antenna control and wait until motion is idle before changing Remote mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (antennaControlActive) {
+    qs('antennaLocal').title = 'Antenna control is still active. Press Antenna Stop before changing LOCAL/REMOTE mode.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else if (antennaControlUnknown) {
+    qs('antennaLocal').title = 'Waiting for fresh antenna control status before enabling LOCAL/REMOTE switching.';
+    qs('antennaRemote').title = qs('antennaLocal').title;
+  } else {
+    qs('antennaLocal').title = 'Write the Remote OFF vector [0, 0, 0, 0].';
+    qs('antennaRemote').title = 'Write the Remote ON vector [1, 1, 0, 0].';
+  }
+  const resultStatus = state.lastAntennaRemoteResult && state.lastAntennaRemoteResult.status;
+  const remoteNotice = qs('antennaRemoteError');
+  if (remoteNotice && !['error', 'pending', 'simulated'].includes(resultStatus)) {
+    let reason = '';
+    if (liveGuarded) {
+      reason = 'LOCAL/REMOTE switching is disabled by the live write guard.';
+    } else if (motionActive) {
+      reason = `LOCAL/REMOTE switching is disabled while antenna motion is active (stage: ${manualState || 'unknown'}).`;
+    } else if (antennaControlActive) {
+      reason = 'Antenna control is still active. After Mount Move, press Antenna Stop before changing LOCAL/REMOTE mode.';
+    } else if (antennaControlUnknown) {
+      reason = 'LOCAL/REMOTE switching is disabled until fresh antenna control status is available.';
+    }
+    if (reason) {
+      remoteNotice.hidden = false;
+      remoteNotice.className = 'notice warn';
+      remoteNotice.textContent = reason;
+    } else if (resultStatus !== 'success') {
+      remoteNotice.hidden = true;
+      remoteNotice.className = 'notice bad';
+      remoteNotice.textContent = '';
+    }
+  }
+  setDisabled(
+    'startTracking',
+    liveGuarded || antennaMotionDisabled || caps.target_tracking === false ||
+      qs('startTracking').disabled
+  );
+  setDisabled('runRsky', liveGuarded || antennaMotionDisabled || caps.rsky === false);
+  setDisabled('runSkydip', liveGuarded || antennaMotionDisabled || caps.skydip === false);
+  setDisabled('runAllan', liveGuarded || antennaMotionDisabled || caps.allan === false);
+  if (caps.mount_move === false || liveGuarded || antennaMotionDisabled) {
     setDisabled('moveMount', true);
+  }
+  if (antennaMotionDisabled) {
+    setDisabled('startObs', true);
+    qs('startObs').title = antennaMotionReason;
+    qs('startTracking').title = antennaMotionReason;
+    qs('moveMount').title = antennaMotionReason;
+    qs('runRsky').title = antennaMotionReason;
+    qs('runSkydip').title = antennaMotionReason;
+    qs('runAllan').title = antennaMotionReason;
+  } else {
+    qs('startObs').title = 'Start the selected observation sequence. Check and Dry run are optional; Start always performs server-side validation before launching.';
+    qs('startTracking').title = 'Start tracking the selected target. Stop it with Antenna Stop.';
+    qs('moveMount').title = 'Send a mechanical mount Az/El move only after client and server validation pass.';
+    qs('runRsky').title = 'Run the RSky calibration sequence.';
+    qs('runSkydip').title = 'Run the SkyDip calibration sequence.';
+    qs('runAllan').title = 'Hold the antenna and record a constant load without interruption.';
   }
   if (caps.mount_move === false) {
     setDisabled('dryRunMount', true);
@@ -2320,6 +2527,13 @@ async function api(action, params={}, pendingKind=null) {
   if (pendingKind) {
     const pendingDetails = (typeof pendingKind === 'object') ? pendingKind : {kind: pendingKind};
     beginPendingOperation(pendingDetails.kind, action, pendingDetails);
+  }
+  if (action === 'set_antenna_remote') {
+    state.lastAntennaRemoteResult = {status: 'pending', remote: params.remote};
+    state.antennaModeChange = {phase: 'pending', remote: Boolean(params.remote)};
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
   }
   let data;
   try {
@@ -2333,6 +2547,29 @@ async function api(action, params={}, pendingKind=null) {
     data = {ok: false, action, reason: String(err && err.message ? err.message : err)};
   }
   state.lastActionResponse = data;
+  if (action === 'set_antenna_remote') {
+    const resultData = data.data && typeof data.data === 'object' ? data.data : {};
+    if (resultData.dry_run === true) {
+      state.antennaModeChange = null;
+      state.lastAntennaRemoteResult = {
+        status: 'simulated',
+        remote: params.remote,
+        reason: data.reason || 'no DO output was written'
+      };
+    } else {
+      state.antennaModeChange = data.ok === true
+        ? {phase: 'awaiting_status', remote: Boolean(params.remote)}
+        : null;
+      state.lastAntennaRemoteResult = {
+        status: data.ok === true ? 'success' : 'error',
+        remote: params.remote,
+        reason: data.reason || resultData.service_message || (data.ok === true ? '' : 'unknown error')
+      };
+    }
+    const liveStatus = state.lastStatus && state.lastStatus.live_telemetry;
+    updateAntennaRemoteStatus(liveStatus ? liveStatus.antenna_remote_status : {});
+    if (state.lastStatus) applyCapabilities(state.lastStatus);
+  }
   if (!data.ok || data.dry_run) {
     clearPendingOperation();
   }
@@ -2350,7 +2587,22 @@ function renderStatusRefreshError(err) {
   state.currentOperation = op;
   applyOperationUi(op);
   const badges = qs('statusBadges');
-  if (badges) badges.innerHTML = `<span class="badge bad">Status refresh failed</span> <span class="badge warn">display may be stale</span>`;
+  if (badges) {
+    badges.className = 'strip-item is-bad';
+    badges.innerHTML = `${badgeHtml('bad', 'Status refresh failed')} ${badgeHtml('warn', 'display may be stale')}`;
+  }
+}
+async function refreshTimeSync() {
+  try {
+    const resp = await fetch('/api/time-sync', {cache:'no-store'});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    state.timeSync = await resp.json();
+  } catch (err) {
+    state.timeSync = {enabled:true, status:'unknown', summary:'NTP health request failed'};
+  } finally {
+    renderNodeHealth(state.lastStatus?.node_health);
+    setTimeout(refreshTimeSync, 5000);
+  }
 }
 async function refresh() {
   try {
@@ -2385,7 +2637,9 @@ async function loadServerObsRoots() {
       info.textContent = 'NECST-side file chooser: no readable locations are available.';
     }
   } catch (err) {
-    await useDemoObsBrowser(String(err && err.message ? err.message : err));
+    const reason = String(err && err.message ? err.message : err);
+    if (demoObsAllowed()) await useDemoObsBrowser(reason);
+    else if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
   }
 }
 function formatFileSize(size) {
@@ -2445,6 +2699,8 @@ function demoPreviewFile(path) {
   const text = node.text || '';
   return {ok: true, path: p, directory: dirnameOf(p), filename: basenameOf(p), text, size_bytes: text.length, returned_bytes: text.length, line_count: text.split('\n').length, truncated: false};
 }
+// The real console must never show sample files, even if a folder cannot be opened.
+function demoObsAllowed() { return !window.NECST_CONSOLE_CONFIG; }
 async function useDemoObsBrowser(reason) {
   state.demoObsBrowser = true;
   const roots = demoObsRootsPayload();
@@ -2487,7 +2743,7 @@ async function browseServerObs(dir) {
   if (!browseDir) {
     if (info) info.textContent = 'NECST-side file chooser: choose a root or folder.';
     list.innerHTML = '<div class="file-empty">No readable NECST-side location is available.</div>';
-    return;
+    return false;
   }
   try {
     if (info) info.textContent = 'NECST-side file chooser: loading...';
@@ -2505,13 +2761,16 @@ async function browseServerObs(dir) {
     setDirectoryDatalist([data.directory, ...(state.serverObsRoots || []).map(r => r.path)]);
     renderServerObsEntries(entries, data.directory || browseDir);
     if (info) info.textContent = `${state.demoObsBrowser ? 'Demo ' : ''}NECST-side file chooser: ${entries.length} item(s) in ${data.directory || browseDir}`;
+    return true;
   } catch (err) {
-    if (!state.demoObsBrowser) {
-      await useDemoObsBrowser(String(err && err.message ? err.message : err));
-      return;
+    const reason = String(err && err.message ? err.message : err);
+    if (!state.demoObsBrowser && demoObsAllowed()) {
+      await useDemoObsBrowser(reason);
+      return true;
     }
     list.innerHTML = '<div class="file-empty">Cannot open this folder. Check the path.</div>';
-    if (info) info.textContent = 'NECST-side file chooser error: ' + err;
+    if (info) info.textContent = 'NECST-side file chooser error: ' + reason;
+    return false;
   }
 }
 async function previewServerObsFile(path) {
@@ -2530,6 +2789,8 @@ async function previewServerObsFile(path) {
     if (useButton) useButton.disabled = false;
     setObsPathFromServerPath(data.path || path);
     qs('obsPreview').value = data.text || '';
+    const previewDetails = qs('obsPreviewDetails');
+    if (previewDetails) previewDetails.open = true;
     updatePreviewInfo();
     if (info) {
       const trunc = data.truncated ? ', truncated' : '';
@@ -2540,29 +2801,44 @@ async function previewServerObsFile(path) {
   }
 }
 
-function openObsChooser() {
+// The chooser is shared: Observation (default) or the obs file field of Allan.
+async function openObsChooser(target = 'observation') {
   const modal = qs('obsChooserModal');
   if (!modal) return;
-  modal.classList.add('open');
-  document.body.style.overflow = 'hidden';
-  const current = qs('obsPath').value.trim() || qs('serverObsDir').value.trim() || (qs('serverObsRoot') ? qs('serverObsRoot').value : '');
-  if (current) {
-    const dir = current.match(/\.(obs|toml)$/i) ? dirnameOf(current) : current;
-    browseServerObs(dir);
-  } else {
-    loadServerObsRoots();
+  state.obsChooserTarget = target;
+  const chosen = qs(target === 'allan' ? 'allanObs' : 'obsPath').value.trim();
+  state.selectedObsPath = /\.(obs|toml)$/i.test(chosen) ? chosen : '';
+  qs('useSelectedObs').disabled = !state.selectedObsPath;
+  modal.open = true;
+  // Start from the first folder that can be opened.
+  if (!(state.serverObsRoots || []).length) await loadServerObsRoots();
+  const folderOf = path => /\.(obs|toml)$/i.test(path) ? dirnameOf(path) : path;
+  const folders = [chosen, qs('obsPath').value.trim(), qs('serverObsDir').value.trim(), qs('serverObsRoot').value]
+    .map(folderOf).filter(path => path.startsWith('/'));
+  for (const folder of new Set(folders)) {
+    if (await browseServerObs(folder)) break;
   }
   setTimeout(() => { try { qs('serverObsDir').focus(); } catch (_) {} }, 0);
+}
+async function applyChosenObs(path) {
+  if (state.obsChooserTarget === 'allan') {
+    qs('allanObs').value = path;
+    saveFormField('allanObs');
+    showAllanError('');
+  } else {
+    await previewServerObsFile(path);
+  }
+  closeObsChooser();
 }
 function closeObsChooser() {
   const modal = qs('obsChooserModal');
   if (!modal) return;
-  modal.classList.remove('open');
-  document.body.style.overflow = '';
+  modal.open = false;
 }
 
 function renderStatus(data) {
   state.lastStatus = data || {};
+  restoreAntennaRemoteResult(state.lastStatus);
   const operation = deriveOperationState(state.lastStatus);
   // Store the freshly derived state before validation functions run, so a
   // just-finished external STOP/ABORT does not leave controls disabled by the
@@ -2576,42 +2852,125 @@ function renderStatus(data) {
   const siteName = site.observatory || 'unknown site';
   const siteSource = site.source || 'unknown source';
   qs('limitSummary').textContent = `${siteName} ${siteSource}: Az ${state.siteLimits.az_min}..${state.siteLimits.az_max} deg, El ${state.siteLimits.el_min}..${state.siteLimits.el_max} deg`;
-  const authText = data.authority && data.authority.held ? (heldByMe ? 'Authority: held here' : 'Authority: held elsewhere') : 'Authority: auto';
-  const authClass = data.authority && data.authority.held ? (heldByMe ? 'ok' : 'warn') : 'info';
-  const taskClass = data.active_task && data.active_task !== 'none' ? 'ok' : 'info';
+  const authHeld = Boolean(data.authority && data.authority.held);
+  const authEl = qs('authorityText');
+  if (authEl) {
+    authEl.textContent = authHeld ? (heldByMe ? 'Authority: held by this browser' : 'Authority: held by another browser') : 'Authority: free';
+    authEl.className = 'auth-main' + (authHeld ? (heldByMe ? ' ok' : ' warn') : '');
+  }
   const motionAtTargetIdle = Boolean((data.mount_target_reached || data.mount_hold_at_target) && data.motion_live_active === false);
   const motionClass = (!motionAtTargetIdle && (data.manual_state === 'moving' || data.manual_state === 'tracking' || data.manual_state === 'calibration' || data.manual_state === 'observing sequence')) ? 'ok' : (data.manual_state === 'stopped' ? 'warn' : 'info');
   const cmd = (finiteStatusNumber(data.command_az) && finiteStatusNumber(data.command_el)) ? `${Number(data.command_az).toFixed(4)} / ${Number(data.command_el).toFixed(4)}` : '- / -';
-  const progressClass = data.progress && data.progress.running ? 'ok' : 'info';
-  const progressText = data.progress && data.progress.running ? 'Progress: running' : 'Progress: not started';
   const counts = data.process_counts || {};
   const runningCount = Number(counts.active ?? counts.running ?? 0);
-  const processClass = runningCount > 0 ? 'ok' : 'info';
-  qs('statusBadges').innerHTML = [
-    `<span class="badge info">${data.telescope}</span>`,
-    `<span class="badge ${data.action_mode === 'dry-run' ? 'warn' : (state.liveActions.guarded ? 'warn' : 'ok')}">Mode: ${data.action_mode || 'unknown'}${state.liveActions.guarded ? ' guarded' : ''}</span>`,
-    `<span class="badge info">Site: ${siteName}</span>`,
-    `<span class="badge ${data.state === 'observing' || data.state === 'calibrating' ? 'ok' : 'info'}">System: ${data.state}</span>`,
-    `<span class="badge ${motionClass}">Motion: ${data.manual_state}</span>`,
-    `<span class="badge ${taskClass}">Active: ${data.active_task || 'none'}</span>`,
-    `<span class="badge ${authClass}">${authText}</span>`,
-    `<span class="badge ${progressClass}">${progressText}</span>`,
-    `<span class="badge ${processClass}">Launchers: ${runningCount} active</span>`,
-    `<span class="badge ${data.warning_count ? 'warn' : 'ok'}">Warnings: ${data.warning_count || 0}</span>`
-  ].join('');
+  const staleObs = data.stale_observation || {};
+  const upperFirst = (text) => { const t = String(text ?? ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; };
+
+  // --- app bar: telescope, mode badge, mode callout ---
+  setText('telescopeLabel', [`site: ${siteName}`, data.telescope ? `telescope: ${data.telescope}` : ''].filter(Boolean).join('  ·  '));
+  const guarded = Boolean(state.liveActions.guarded);
+  const actionMode = String(data.action_mode || '').trim().toLowerCase();
+  let modeBadgeKind = 'warn';
+  let modeBadgeText = 'LIVE';
+  let calloutVariant = 'warning';
+  let calloutTitle = 'Live mode';
+  let calloutText = 'Live writes enabled — mount, chopper, recorder and SG commands go to hardware.';
+  if (actionMode === 'dry-run') {
+    modeBadgeKind = 'brand'; modeBadgeText = 'DRY-RUN'; calloutVariant = 'brand';
+    calloutTitle = 'Dry-run mode';
+    calloutText = 'No hardware command is sent. Actions are validated and logged only.';
+  } else if (guarded) {
+    modeBadgeText = 'LIVE · GUARDED';
+    calloutTitle = 'Live mode (guarded)';
+    calloutText = 'Live write guard is active — start/move buttons are locked and authority cannot be acquired. Use dry-run for validation, or restart without --guard-live-actions for live operation.';
+  } else if (actionMode !== 'live') {
+    modeBadgeKind = 'brand'; modeBadgeText = actionMode ? actionMode.toUpperCase() : 'DEMO'; calloutVariant = 'brand';
+    calloutTitle = actionMode ? `Mode: ${actionMode}` : 'Demo mode';
+    calloutText = actionMode ? 'Action mode is not live; check the Runtime section for details.' : 'All actions are simulated; no ROS node and no telescope command is involved.';
+  }
+  setBadge('modeBadge', modeBadgeKind, modeBadgeText);
+  const modeCallout = qs('modeCallout');
+  if (modeCallout) modeCallout.setAttribute('variant', calloutVariant);
+  const headerEl = qs('consoleHeader');
+  if (headerEl) headerEl.dataset.accent = calloutVariant;
+  setText('modeCalloutTitle', calloutTitle);
+  setText('modeCalloutText', calloutText);
+
+  // --- status tiles ---
+  setText('motionSummary', data.manual_state || '-');
+  setText('taskSummary', data.active_task || 'none');
+  const lt = (data.live_telemetry && typeof data.live_telemetry === 'object') ? data.live_telemetry : {};
+  const ltAges = (lt.last_message_age_sec && typeof lt.last_message_age_sec === 'object') ? Object.values(lt.last_message_age_sec).map(Number).filter(Number.isFinite) : [];
+  const ltAge = ltAges.length ? Math.min(...ltAges) : null;
+  setText('motionAgeText', ltAge === null ? '' : (ltAge < 2 ? ' · encoder fresh' : ` · encoder ${ltAge.toFixed(1)} s old`));
+  const motionTile = qs('motionTile');
+  if (motionTile) {
+    motionTile.classList.remove('running', 'bad');
+    if (data.manual_state === 'stopped') motionTile.classList.add('bad');
+    else if (motionClass === 'ok') motionTile.classList.add('running');
+  }
+  const obsRecord = (data.observation || {}).record_name;
+  let obsTileVal = 'None';
+  let obsTileSub = obsRecord ? `Last: ${obsRecord}` : 'No observation recorded';
+  let obsTileCls = 'dim';
+  if (operation.kind === 'abort') {
+    obsTileVal = 'Aborting'; obsTileSub = operation.detail || obsTileSub;
+    obsTileCls = operation.phase === 'attention' ? 'attention' : 'running';
+  } else if (operation.kind === 'observation' && operation.phase === 'attention') {
+    obsTileVal = 'Attention'; obsTileSub = obsRecord ? `Record: ${obsRecord}` : obsTileSub; obsTileCls = 'attention';
+  } else if (operation.kind === 'observation' && operation.phase === 'starting') {
+    obsTileVal = 'Starting'; obsTileSub = obsRecord ? `Record: ${obsRecord}` : 'Waiting for status confirmation'; obsTileCls = 'starting';
+  } else if (data.state === 'observing' || (operation.kind === 'observation' && operation.phase === 'running')) {
+    obsTileVal = 'Observing'; obsTileSub = obsRecord ? `Record: ${obsRecord}` : 'Observation running'; obsTileCls = 'running';
+  }
+  setText('obsTileValue', obsTileVal);
+  setText('obsTileSub', obsTileSub);
+  const obsTile = qs('obsTile');
+  if (obsTile) { obsTile.classList.remove('dim', 'starting', 'running', 'attention'); if (obsTileCls) obsTile.classList.add(obsTileCls); }
+  const launcherStuck = Boolean(staleObs.launcher_stuck);
+  setText('launcherTileValue', launcherStuck ? `${Math.max(1, runningCount)} stuck` : `${runningCount} active`);
+  const warnCount = Number(data.warning_count || 0);
+  setText('launcherTileSub', `${warnCount} console warning${warnCount === 1 ? '' : 's'}`);
+  const launcherTile = qs('launcherTile');
+  if (launcherTile) {
+    launcherTile.classList.remove('warn', 'bad');
+    if (launcherStuck) launcherTile.classList.add('bad'); else if (warnCount > 0) launcherTile.classList.add('warn');
+  }
+
+  // --- health strip (ROS nodes / NTP are filled by renderNodeHealth) ---
+  if (!Object.keys(lt).length) setStripItem('stripTelemetry', 'info', 'Telemetry', 'simulated / not reported');
+  else if (lt.requested === false) setStripItem('stripTelemetry', 'info', 'Telemetry', 'disabled');
+  else if (lt.available) setStripItem('stripTelemetry', 'ok', 'Telemetry', `ROS live${ltAge === null ? '' : ` · ${ltAge.toFixed(1)} s`}`);
+  else setStripItem('stripTelemetry', 'warn', 'Telemetry', 'unavailable');
+  const progSnap = progressMonitorSnapshot(data);
+  let progPort = '';
+  try { progPort = progSnap.url ? new URL(progSnap.url).port : ''; } catch (_) {}
+  if (progSnap.ready) setStripItem('stripProgress', 'ok', 'Progress monitor', `running${progPort ? ` · :${progPort}` : ''}`);
+  else if (progSnap.starting) setStripItem('stripProgress', 'warn', 'Progress monitor', 'starting…');
+  else if (progSnap.failed) setStripItem('stripProgress', 'bad', 'Progress monitor', 'failed or exited');
+  else setStripItem('stripProgress', 'info', 'Progress monitor', 'not started');
+  const refreshEl = qs('statusBadges');
+  if (refreshEl) {
+    const ms = Number(data.status_refresh_ms || getStatusRefreshMs());
+    refreshEl.className = 'strip-item';
+    refreshEl.innerHTML = `${badgeHtml('ok', 'Status refresh')}<span class="strip-text">${escapeHtml((ms / 1000).toFixed(1))} s</span>`;
+  }
   renderNodeHealth(data.node_health);
+  updateHealthTile();
   renderLauncherFailure(data.last_launcher_failure);
   qs('authorityButton').textContent = heldByMe ? 'Release authority' : 'Acquire authority';
   qs('authorityButton').disabled = Boolean(state.liveActions.guarded) && !heldByMe;
-  qs('obsStateBadge').textContent = operation.kind === 'observation' ? operation.label : data.state;
-  qs('obsStateBadge').className = 'badge ' + (operation.kind === 'observation' ? (operation.phase === 'attention' ? 'bad' : (operation.phase === 'running' ? 'warn' : 'info')) : (data.state === 'observing' ? 'ok' : (data.state === 'calibrating' ? 'warn' : 'info')));
+  const obsBadgeText = operation.kind === 'observation' ? String(operation.label || '').split(':')[0].trim() : upperFirst(data.state);
+  setBadge('obsStateBadge', operation.kind === 'observation' ? (operation.phase === 'attention' ? 'bad' : (operation.phase === 'running' ? 'warn' : 'info')) : (data.state === 'observing' ? 'ok' : (data.state === 'calibrating' ? 'warn' : 'info')), obsBadgeText);
+  qs('obsStateBadge').title = operation.kind === 'observation' ? String(operation.label || '') : '';
   // ABORT is a safety action.  It must stay clickable even when the
   // observation state cannot be inferred from status/progress yet.
   qs('abortObs').disabled = false;
-  const staleObs = data.stale_observation || {};
   const terminateQuick = qs('terminateObsLauncherQuick');
+  let canTerminate = false;
+  let canClearStale = false;
   if (terminateQuick) {
-    const canTerminate = Boolean(staleObs.can_terminate_launcher || staleObs.launcher_stuck || operation.label === 'ATTENTION: OBSERVATION LAUNCHER STUCK');
+    canTerminate = Boolean(staleObs.can_terminate_launcher || staleObs.launcher_stuck || operation.label === 'ATTENTION: OBSERVATION LAUNCHER STUCK');
     terminateQuick.disabled = !canTerminate;
     terminateQuick.style.display = canTerminate ? '' : 'none';
     if (canTerminate) {
@@ -2620,7 +2979,7 @@ function renderStatus(data) {
   }
   const staleButton = qs('clearStaleObs');
   if (staleButton) {
-    const canClearStale = Boolean(staleObs.can_clear || staleObs.running_stale || operation.label === 'ATTENTION: STALE OBSERVATION STATE');
+    canClearStale = Boolean(staleObs.can_clear || staleObs.running_stale || operation.label === 'ATTENTION: STALE OBSERVATION STATE');
     staleButton.disabled = !canClearStale;
     staleButton.style.display = canClearStale ? '' : 'none';
     if (canClearStale) {
@@ -2628,25 +2987,33 @@ function renderStatus(data) {
       staleButton.title = `Clear stale console/progress state for ${record}. Confirm hardware is safe first. This does not send hardware commands or delete data.`;
     }
   }
-  qs('manualBadge').textContent = ['mount', 'tracking', 'rsky', 'skydip', 'calibration'].includes(operation.kind) ? operation.label : data.manual_state;
-  qs('manualBadge').className = 'badge ' + (operation.phase === 'attention' ? 'bad' : (operation.phase === 'running' ? 'warn' : motionClass));
-  qs('motionSummary').textContent = data.manual_state;
-  qs('taskSummary').textContent = data.active_task || 'none';
-  qs('posSummary').textContent = `${formatMaybeNumber(data.az)} / ${formatMaybeNumber(data.el)}`;
-  qs('cmdSummary').textContent = cmd;
+  // The recovery buttons live in a red callout inside the Observation card; it
+  // is visible exactly when at least one recovery button is offered.
+  const recoveryBox = qs('obsRecoveryBox');
+  if (recoveryBox) {
+    recoveryBox.hidden = !(canTerminate || canClearStale);
+    setText('obsRecoveryText', String(operation.label || '').startsWith('ATTENTION') && operation.detail
+      ? operation.detail
+      : 'Observation launcher/state needs recovery. Confirm the telescope and recorder are safe, then recover:');
+  }
+  setBadge('manualBadge', operation.phase === 'attention' ? 'bad' : (operation.phase === 'running' ? 'warn' : motionClass),
+    ['mount', 'tracking', 'rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind) ? operation.label : upperFirst(data.manual_state));
+  setText('encAzValue', finiteStatusNumber(data.az) ? `${Number(data.az).toFixed(3)}\u00b0` : '\u2014');
+  setText('encElValue', finiteStatusNumber(data.el) ? `${Number(data.el).toFixed(3)}\u00b0` : '\u2014');
+  setText('posSummary', `${formatMaybeNumber(data.az)} / ${formatMaybeNumber(data.el)}`);
+  setText('cmdSummary', cmd);
   qs('chopperSummary').textContent = `${data.chopper.state} / pos ${data.chopper.position}`;
   qs('chopperState').textContent = data.chopper.state;
   qs('chopperPos').textContent = data.chopper.position;
   qs('chopperAge').textContent = data.chopper.age || 'live demo';
   updateChopperButtons(data.chopper || {});
+  updateAntennaRemoteStatus((data.live_telemetry || {}).antenna_remote_status || {});
   updateObservationOutputBox(data);
   qs('stopTracking').disabled = data.manual_state !== 'tracking';
-  if (['rsky', 'skydip', 'calibration'].includes(operation.kind)) {
-    qs('calStatusNotice').textContent = operation.label + ': ' + operation.detail;
-    qs('calStatusNotice').className = 'notice ' + (operation.phase === 'attention' ? 'bad' : 'warn');
-  } else {
-    qs('calStatusNotice').textContent = `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
-    qs('calStatusNotice').className = 'notice';
+  const calRunning = ['rsky', 'skydip', 'allan', 'calibration'].includes(operation.kind);
+  for (const id of ['calStatusNotice', 'allanStatusNotice']) {
+    qs(id).textContent = calRunning ? `${operation.label}: ${operation.detail}` : `Calibration state: standby. Current active task: ${data.active_task || 'none'}`;
+    qs(id).className = calRunning ? `notice ${operation.phase === 'attention' ? 'bad' : 'warn'}` : 'notice';
   }
   renderRuntime(data);
   applyCapabilities(data);
@@ -2673,7 +3040,7 @@ function renderObservationLog(log) {
   if (log && log.observation_log && !log.csv_path) log = log.observation_log;
   const badge = qs('obsLogBadge');
   if (!log || log.ok === false) {
-    if (badge) { badge.textContent = 'not configured'; badge.className = 'badge warn'; }
+    if (badge) setBadge(badge, 'warn', 'not configured');
     if (qs('obsLogFile')) { qs('obsLogFile').textContent = 'not configured'; qs('obsLogFile').title = ''; }
     if (qs('obsLogCreated')) qs('obsLogCreated').textContent = '';
     return;
@@ -2681,10 +3048,7 @@ function renderObservationLog(log) {
   const csvPath = String(log.csv_path || '');
   const csvName = log.csv_name || basenameFromPath(csvPath) || 'initializing...';
   const writing = Boolean(log.writing) || (Boolean(csvPath) && log.writing !== false);
-  if (badge) {
-    badge.textContent = writing ? 'writing' : 'closed';
-    badge.className = 'badge ' + (writing ? 'ok' : 'warn');
-  }
+  if (badge) setBadge(badge, writing ? 'ok' : 'warn', writing ? 'Writing' : 'Closed');
   if (qs('obsLogUser') && document.activeElement !== qs('obsLogUser')) qs('obsLogUser').value = log.observer || qs('obsLogUser').value || 'User';
   if (qs('obsLogPrefix') && document.activeElement !== qs('obsLogPrefix')) qs('obsLogPrefix').value = log.prefix || qs('obsLogPrefix').value || 'obslog';
   if (qs('obsLogFile')) {
@@ -2708,7 +3072,7 @@ function renderObservationLog(log) {
   if (qs('obsLogLast')) {
     if (last) {
       const comment = last.comment ? ` comment=${last.comment}` : '';
-      qs('obsLogLast').textContent = `Last ${compactUtc(last.utc_iso || '')} ${last.mode || ''} ${last.event || ''} ${last.action_or_obsfile || ''}${comment}`;
+      qs('obsLogLast').textContent = `Last row \u00b7 ${compactUtc(last.utc_iso || '')} ${last.mode || ''} ${last.event || ''} ${last.action_or_obsfile || ''}${comment}`;
     } else {
       qs('obsLogLast').textContent = 'No observation-log row yet.';
     }
@@ -2731,10 +3095,15 @@ function renderObservationLog(log) {
 
 
 function renderLog(items) {
-  qs('log').innerHTML = items.map(item => {
-    const statusClass = item.ok ? 'ok' : 'bad';
-    return `<div class="log-entry"><span class="time">${item.time}</span> <span class="${statusClass}">${item.ok ? 'OK' : 'NG'}</span> ${item.message}</div>`;
-  }).join('') || '<span style="color:var(--faint)">No operation yet.</span>';
+  // Newest entries first; ok=false is an error row, item.level ('warn') is honoured when present.
+  const rows = Array.isArray(items) ? items.slice().reverse() : [];
+  qs('log').innerHTML = rows.map(item => {
+    const level = String(item.level || '').toLowerCase();
+    const kind = !item.ok ? 'bad' : ((level === 'warn' || level === 'warning') ? 'warn' : 'info');
+    const label = kind === 'bad' ? 'Error' : (kind === 'warn' ? 'Warn' : 'Info');
+    const rowCls = kind === 'bad' ? ' is-bad' : (kind === 'warn' ? ' is-warn' : '');
+    return `<div class="log-row${rowCls}"><span class="time">${escapeHtml(item.time)}</span>${badgeHtml(kind, label)}<span class="msg">${escapeHtml(item.message)}</span></div>`;
+  }).join('') || '<div class="log-empty">No operation yet.</div>';
 }
 function dirnameOf(path) {
   const s = String(path || '').trim();
@@ -2780,8 +3149,10 @@ function updateObsRunPath() {
     fullPathEl.textContent = fullPath || 'No obs file selected';
     fullPathEl.title = fullPath || 'Full NECST-side path used by Preview, Check, Dry run, and Start.';
   }
-  qs('runBarTitle').textContent = fullPath || 'No obs file selected';
-  qs('runBarSub').textContent = fullPath ? `${qs('obsMode').value.toUpperCase()} / ${state.obsChecked ? 'checked' : 'unchecked, Start will validate'}` : 'Set the NECST-side directory and filename.';
+  qs('runBarTitle').textContent = fullPath ? (basenameOf(fullPath) || fullPath) : 'No obs file selected';
+  qs('runBarTitle').title = fullPath;
+  const previewLines = qs('obsPreview').value ? qs('obsPreview').value.split(/\r?\n/).length : 0;
+  qs('runBarSub').textContent = fullPath ? `${dirnameOf(fullPath)}/ \u00b7 ${String(qs('obsMode').value || '').toUpperCase()} \u00b7 ${state.obsChecked ? 'checked' : 'unchecked, Start will validate'}${previewLines ? ` \u00b7 ${previewLines} lines` : ''}` : 'Set the NECST-side directory and filename.';
 }
 function updatePreviewInfo() {
   const text = qs('obsPreview').value;
@@ -2816,11 +3187,18 @@ function validateObs() {
   qs('dryRunObs').disabled = false;
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
   const startCapable = state.capabilities.observation_start !== false && !liveGuarded;
-  qs('startObs').disabled = !startCapable;
+  const antennaMotionReason = antennaMotionBlockReason();
+  const startAllowed = startCapable && !antennaMotionReason;
+  qs('startObs').disabled = !startAllowed;
   const checkText = state.obsChecked ? 'Checked. ' : '';
   const previewText = hasPreview ? 'Preview loaded. ' : 'No preview loaded. ';
-  const startText = liveGuarded ? 'Live write guard is active; Start is disabled. Use --action-mode dry-run for normal validation, or restart without --guard-live-actions for live operation.' : (startCapable ? 'Start is enabled; Check and Dry run are optional. Start will validate again on the server.' : 'Observation start is disabled by site capability.');
-  setNotice(qs('obsValidation'), startCapable ? (state.obsChecked ? 'ok' : 'warn') : 'bad', checkText + previewText + startText);
+  const startText = liveGuarded
+    ? 'Live write guard is active; Start is disabled. Use --action-mode dry-run for normal validation, or restart without --guard-live-actions for live operation.'
+    : (antennaMotionReason || (startCapable
+      ? 'Start is enabled; Check and Dry run are optional. Start will validate again on the server.'
+      : 'Observation start is disabled by site capability.'));
+  const noticeType = !startCapable ? 'bad' : (antennaMotionReason ? 'warn' : (state.obsChecked ? 'ok' : 'warn'));
+  setNotice(qs('obsValidation'), noticeType, checkText + previewText + startText);
   updateObsRunPath();
   enforceOperationLocks();
   return true;
@@ -2845,10 +3223,12 @@ function validateMount() {
   markInput(qs('mountEl'), finite(el) && finite(elMin) && finite(elMax) ? (el >= elMin && el <= elMax) : null);
   const ok = reasons.length === 0;
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
+  const antennaMotionReason = antennaMotionBlockReason();
   if (ok && liveGuarded) setNotice(qs('mountValidation'), 'warn', `Dry-run is allowed, but live mount move is guarded by --guard-live-actions.`);
+  else if (ok && antennaMotionReason) setNotice(qs('mountValidation'), 'warn', antennaMotionReason);
   else if (ok) setNotice(qs('mountValidation'), 'ok', `Ready to move: command Az=${az.toFixed(6)} deg, El=${el.toFixed(6)} deg`);
   else setNotice(qs('mountValidation'), 'bad', 'Not movable: ' + reasons.join(' / '));
-  qs('moveMount').disabled = !ok || liveGuarded;
+  qs('moveMount').disabled = !ok || liveGuarded || Boolean(antennaMotionReason);
   qs('dryRunMount').disabled = !ok;
   enforceOperationLocks();
   return {ok, reasons, az, el};
@@ -2879,10 +3259,12 @@ function validateTarget() {
   }
   if (state.capabilities.target_tracking === false) reasons.push('target tracking is disabled by site capability');
   const liveGuarded = Boolean(state.liveActions && state.liveActions.guarded);
+  const antennaMotionReason = antennaMotionBlockReason();
   const ok = reasons.length === 0;
   if (ok && liveGuarded) setNotice(qs('targetValidation'), 'warn', 'Target is valid, but live tracking is guarded by --guard-live-actions.');
+  else if (ok && antennaMotionReason) setNotice(qs('targetValidation'), 'warn', antennaMotionReason);
   else setNotice(qs('targetValidation'), ok ? 'ok' : 'bad', ok ? 'Target tracking can be started. Stop it with STOP.' : 'Cannot track: ' + reasons.join(' / '));
-  qs('startTracking').disabled = !ok || liveGuarded;
+  qs('startTracking').disabled = !ok || liveGuarded || Boolean(antennaMotionReason);
   enforceOperationLocks();
   return {ok, reasons};
 }
@@ -2890,16 +3272,11 @@ function updateTargetFields() {
   const kind = qs('targetKind').value;
   qs('targetNameBlock').style.display = kind === 'name' ? '' : 'none';
   qs('coordBlock').style.display = (kind === 'radec' || kind === 'galactic') ? '' : 'none';
-  if (kind === 'radec') { qs('coord1Label').textContent = 'RA [deg or HH:MM:SS]'; qs('coord2Label').textContent = 'Dec [deg or ±DD:MM:SS]'; }
-  if (kind === 'galactic') { qs('coord1Label').textContent = 'l [deg]'; qs('coord2Label').textContent = 'b [deg]'; }
+  if (kind === 'radec') { qs('coord1').label = 'RA [deg or HH:MM:SS]'; qs('coord2').label = 'Dec [deg or ±DD:MM:SS]'; }
+  if (kind === 'galactic') { qs('coord1').label = 'l [deg]'; qs('coord2').label = 'b [deg]'; }
   validateTarget();
 }
-function selectPanel(id) {
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.panel === id));
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === id));
-}
-
-document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => selectPanel(b.dataset.panel)));
+// Manual-control tabs are a <wa-tab-group>; Web Awesome handles tab/panel switching.
 ['recentDir','obsFilename','obsPreview','obsChannel','obsMode'].forEach(id => qs(id).addEventListener('input', () => { state.obsChecked = false; validateObs(); }));
 if (qs('skydipTpRange')) qs('skydipTpRange').addEventListener('input', () => setSkydipTpRangeValidation(parseSkydipTpRange(qs('skydipTpRange').value)));
 ['mountAz','mountEl'].forEach(id => qs(id).addEventListener('input', validateMount));
@@ -2912,18 +3289,17 @@ qs('obsFile').addEventListener('change', async (ev) => {
   updatePreviewInfo();
   setNotice(qs('obsValidation'), 'warn', 'Local preview loaded for visual comparison only. Start still uses the NECST-side computed run path.');
 });
-qs('openObsChooser').addEventListener('click', openObsChooser);
+qs('openObsChooser').addEventListener('click', () => openObsChooser());
+qs('allanBrowseObs').addEventListener('click', () => openObsChooser('allan'));
 qs('closeObsChooser').addEventListener('click', closeObsChooser);
-qs('obsChooserModal').addEventListener('click', (ev) => { if (ev.target === qs('obsChooserModal')) closeObsChooser(); });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && qs('obsChooserModal').classList.contains('open')) closeObsChooser(); });
+// Backdrop click and Escape are handled by <wa-dialog light-dismiss>.
 qs('previewCurrentObs').addEventListener('click', async () => {
   const path = qs('obsPath').value.trim();
   if (path) await previewServerObsFile(path);
 });
 qs('useSelectedObs').addEventListener('click', async () => {
   if (!state.selectedObsPath) return;
-  await previewServerObsFile(state.selectedObsPath);
-  closeObsChooser();
+  await applyChosenObs(state.selectedObsPath);
 });
 qs('serverObsRoot').addEventListener('change', async () => {
   qs('serverObsDir').value = qs('serverObsRoot').value;
@@ -2961,8 +3337,7 @@ qs('serverObsFiles').addEventListener('click', async (ev) => {
     state.selectedObsPath = path;
     const useButton = qs('useSelectedObs');
     if (useButton) useButton.disabled = false;
-    await previewServerObsFile(path);
-    closeObsChooser();
+    await applyChosenObs(path);
   }
 });
 qs('serverObsFiles').addEventListener('keydown', async (ev) => {
@@ -3015,6 +3390,7 @@ qs('clearStaleObs').addEventListener('click', async () => {
   if (!resp.ok) alert('Clear stale state failed: ' + (resp.reason || 'unknown reason'));
 });
 qs('copyObsOutputDir').addEventListener('click', copyObservationOutputDir);
+qs('copyObsTileDir').addEventListener('click', copyObservationOutputDir);
 qs('authorityButton').addEventListener('click', async () => {
   const resp = await fetch('/api/status');
   const data = await resp.json();
@@ -3052,8 +3428,13 @@ qs('chopperStatus').addEventListener('click', () => api('chopper_status'));
 qs('chopperAlarmReset').addEventListener('click', () => api('chopper_alarm_reset'));
 qs('chopperHome').addEventListener('click', () => api('chopper_home'));
 qs('chopperRecover').addEventListener('click', () => api('chopper_recover'));
+qs('antennaLocal').addEventListener('click', () => api('set_antenna_remote', {remote: false}));
+qs('antennaRemote').addEventListener('click', () => api('set_antenna_remote', {remote: true}));
 qs('runRsky').addEventListener('click', () => api('run_rsky', {n: qs('rskyN').value, integ: qs('rskyInteg').value, ch: qs('rskyCh').value}, 'rsky'));
 qs('runSkydip').addEventListener('click', () => runSkydipFromUi());
+qs('runAllan').addEventListener('click', () => runAllanFromUi());
+qs('allanUseObs').addEventListener('click', () => { qs('allanObs').value = qs('obsPath').value; saveFormField('allanObs'); });
+['input', 'change'].forEach(ev => qs('allanSave').addEventListener(ev, updateAllanSaveUi));
 qs('addObsLogComment').addEventListener('click', async () => {
   const comment = qs('obsLogComment').value;
   const data = await api('obslog_comment', {comment});
@@ -3087,6 +3468,10 @@ qs('obsLogDirHelp').addEventListener('click', () => {
   btn.setAttribute('aria-expanded', String(willShow));
 });
 qs('clearLog').addEventListener('click', () => api('clear_log'));
+qs('obsLogRecentToggle').addEventListener('click', () => {
+  const details = qs('obsLogRecentDetails');
+  if (details) details.open = !details.open;
+});
 qs('refreshRuntime').addEventListener('click', refresh);
 qs('loadOperatorLog').addEventListener('click', readOperatorLog);
 qs('runtimeLauncherLogChoices').addEventListener('click', async (ev) => {
@@ -3121,6 +3506,52 @@ qs('runtimeProcesses').addEventListener('click', async (ev) => {
   if (confirm(`Force-kill local launcher pid=${pid}?\n\nUse only when this local launcher is stuck and hardware is already confirmed safe.\n\nThis does NOT send telescope STOP, recorder STOP, or XFFTS STOP.`)) await api('terminate_process', {pid});
 });
 qs('openProgress').addEventListener('click', launchOrOpenProgress);
+// Resizable two-column layout.  The left column width is stored per browser.
+(function setupColumnSplitter() {
+  const grid = qs('mainGrid'), handle = qs('colSplitter');
+  if (!grid || !handle) return;
+  const KEY = 'necstConsoleLeftColumnPct', DEFAULT = 59, MIN = 30, MAX = 75;
+  const clamp = v => Math.min(MAX, Math.max(MIN, v));
+  const apply = (pct, save) => {
+    const v = clamp(Number(pct) || DEFAULT);
+    grid.style.setProperty('--console-left', v.toFixed(1) + '%');
+    handle.setAttribute('aria-valuenow', String(Math.round(v)));
+    if (save) { try { localStorage.setItem(KEY, v.toFixed(1)); } catch (_) {} }
+    return v;
+  };
+  let current = DEFAULT;
+  try { current = apply(localStorage.getItem(KEY) ?? DEFAULT, false); } catch (_) { current = apply(DEFAULT, false); }
+  handle.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    handle.classList.add('dragging');
+    document.body.classList.add('col-resizing');
+    const rect = grid.getBoundingClientRect();
+    const move = (e) => { current = apply(((e.clientX - rect.left) / rect.width) * 100, false); };
+    const up = () => {
+      handle.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      apply(current, true);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+  handle.addEventListener('dblclick', () => { current = apply(DEFAULT, true); });
+  handle.addEventListener('keydown', (ev) => {
+    const step = ev.shiftKey ? 5 : 2;
+    if (ev.key === 'ArrowLeft') current = apply(current - step, true);
+    else if (ev.key === 'ArrowRight') current = apply(current + step, true);
+    else if (ev.key === 'Home') current = apply(MIN, true);
+    else if (ev.key === 'End') current = apply(MAX, true);
+    else return;
+    ev.preventDefault();
+  });
+})();
 function getStatusRefreshMs() {
   const cfg = window.NECST_CONSOLE_CONFIG || {};
   const raw = Number(cfg.statusRefreshMs ?? cfg.status_refresh_ms ?? 1000);
@@ -3128,7 +3559,17 @@ function getStatusRefreshMs() {
   return Math.max(200, Math.round(raw));
 }
 const statusRefreshMs = getStatusRefreshMs();
-setupFormPersistence(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs);
+function bootConsole() {
+  setupFormPersistence(); updateAllanSaveUi(); loadServerObsRoots(); validateObs(); updatePreviewInfo(); validateMount(); updateTargetFields(); refresh(); setInterval(refresh, statusRefreshMs); refreshTimeSync();
+}
+// Start after the Web Awesome form controls are upgraded so restored values
+// (localStorage) are applied to the real components.  If the components do not
+// load within a few seconds the console still starts (native fallbacks).
+const waFormTags = ['wa-button', 'wa-input', 'wa-select', 'wa-textarea', 'wa-badge', 'wa-details', 'wa-dialog'];
+Promise.race([
+  Promise.all(waFormTags.map(tag => customElements.whenDefined(tag))),
+  new Promise(resolve => setTimeout(resolve, 4000))
+]).then(bootConsole);
 </script>
 </body>
 </html>
@@ -3871,6 +4312,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in {"/", "/index.html"}:
             self._send_html()
             return
+        if send_static(self, self.path):
+            return
+        if self.path == "/api/time-sync":
+            self._send_json({
+                "enabled": True,
+                "status": "ok",
+                "summary": "Demo only: time sync OK, 2/2 OK",
+                "checked_at_unix": time.time(),
+                "hosts": [
+                    {"name": "localhost", "status": "ok", "offset_ms": 0.12, "method": "chrony", "reason": "simulated"},
+                    {"name": "xffts", "status": "ok", "offset_ms": 0.38, "method": "ntpq", "reason": "simulated"},
+                ],
+            })
+            return
         if self.path == "/api/status":
             with self.server.lock:
                 payload = self.server.state.to_dict()
@@ -4210,6 +4665,7 @@ EXCLUSIVE_START_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
 }
 EXCLUSIVE_START_BLOCK_SEC = 3.0
 EXCLUSIVE_START_STATUS_SEC = 15.0
@@ -4282,6 +4738,8 @@ def _demo_obslog_mode_for_action(action: str, params: Dict[str, Any]) -> str:
         return "RSky"
     if action == "run_skydip":
         return "SkyDip"
+    if action == "run_allan":
+        return "Allan"
     if action.startswith("terminate_") or action in {"kill_process"}:
         return "Recovery"
     return "Console"
@@ -4306,6 +4764,7 @@ def _demo_obslog_event_for_action(action: str) -> Optional[str]:
         "chopper_recover": "chopper_recover_clicked",
         "run_rsky": "rsky_clicked",
         "run_skydip": "skydip_clicked",
+        "run_allan": "allan_clicked",
         "terminate_process": "local_launcher_force_kill_clicked",
         "kill_process": "local_launcher_force_kill_clicked",
         "terminate_observation_launcher": "local_observation_launcher_force_kill_clicked",
@@ -4322,9 +4781,9 @@ def _demo_obslog_action_text(action: str, params: Dict[str, Any]) -> str:
         return f"Az={params.get('az', '')}, El={params.get('el', '')}"
     if action == "start_tracking":
         return str(params.get("kind") or "target")
-    if action in {"run_rsky", "run_skydip"}:
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         bits = []
-        for key in ("n", "integ", "ch", "tp_range"):
+        for key in ("n", "load", "time_min", "integ", "ch", "tp_range", "obs", "settle", "cal", "az", "el"):
             if params.get(key) not in (None, ""):
                 bits.append(f"{key}={params.get(key)}")
         return ", ".join(bits)
@@ -4670,6 +5129,25 @@ def handle_action(
         _demo_set_record(state, f"necst_skydip_{time.strftime('%Y%m%d_%H%M%S')}")
         server.add_log(True, f"{authority_msg}: integ={integ:g} s")
         return True, "SkyDip started"
+
+    if action == "run_allan":
+        ok, reason, minutes = _validate_positive_float(params.get("time_min", 60), "Allan time")
+        if not ok:
+            server.add_log(False, f"Allan not started: {reason}")
+            return False, reason
+        authority_msg = _with_authority(server, session_id, "Allan")
+        if "rejected" in authority_msg:
+            server.add_log(False, authority_msg)
+            return False, authority_msg
+        _demo_mark_exclusive_start_guard(state, action, "Allan")
+        state.command_az = None
+        state.command_el = None
+        state.state = "calibrating"
+        state.manual_state = "calibration"
+        state.active_task = "Allan"
+        _demo_set_record(state, f"necst_allan_{time.strftime('%Y%m%d_%H%M%S')}")
+        server.add_log(True, f"{authority_msg}: load={params.get('load', 'hot')}, time={minutes:g} min")
+        return True, "Allan started"
 
     reason = f"unknown action: {action!r}"
     server.add_log(False, reason)

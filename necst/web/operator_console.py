@@ -24,6 +24,7 @@ import time
 import uuid
 import webbrowser
 import urllib.parse
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +42,7 @@ from . import (
     live_telemetry,
     node_health,
 )
+from .static_files import send_static
 from ..az_unwrap_limits import assert_mount_az_allowed_when_unwrap_disabled
 
 JsonDict = Dict[str, Any]
@@ -55,11 +57,13 @@ LIVE_WRITE_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
     "chopper_in",
     "chopper_out",
     "chopper_alarm_reset",
     "chopper_home",
     "chopper_recover",
+    "set_antenna_remote",
 }
 
 SAFETY_ACTIONS = {
@@ -77,6 +81,7 @@ EXCLUSIVE_START_ACTIONS = {
     "start_observation",
     "run_rsky",
     "run_skydip",
+    "run_allan",
 }
 
 # Short server-side mutex for Start-like commands.  This closes the gap where
@@ -237,6 +242,9 @@ class OperatorConsoleState:
     # This is intentionally a compact pointer to stdout/stderr logs, not the
     # full log body, so /api/status stays lightweight.
     last_launcher_failure: JsonDict = field(default_factory=dict)
+    # Serialize LOCAL/REMOTE changes against authority acquire/release while
+    # allowing status reads and safety actions to proceed during ROS waits.
+    antenna_remote_action_lock: threading.RLock = field(default_factory=threading.RLock)
     lock: threading.RLock = field(default_factory=threading.RLock)
 
     def add_log(
@@ -1155,7 +1163,7 @@ def _obslog_result(ok: bool, action: str, data: Mapping[str, Any]) -> str:
         return "failed"
     if action == "start_observation":
         return "running"
-    if action == "run_rsky" or action == "run_skydip":
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         return "running"
     if action == "abort_observation":
         return "aborted"
@@ -1214,6 +1222,7 @@ def _obslog_event_for_action(action: str) -> Optional[str]:
         "stop_tracking": "target_tracking_stop_clicked",
         "run_rsky": "rsky_start_clicked",
         "run_skydip": "skydip_start_clicked",
+        "run_allan": "allan_start_clicked",
         "chopper_in": "chopper_in_clicked",
         "chopper_out": "chopper_out_clicked",
         "chopper_status": "chopper_status_clicked",
@@ -1250,6 +1259,8 @@ def _obslog_mode_for_action(
         return "RSky"
     if action in {"run_skydip"}:
         return "SkyDip"
+    if action in {"run_allan"}:
+        return "Allan"
     if action.startswith("chopper_"):
         return "Chopper"
     if action in {
@@ -1289,7 +1300,7 @@ def _obslog_action_text(
             or "target"
         )
         return str(target)
-    if action in {"run_rsky", "run_skydip"}:
+    if action in {"run_rsky", "run_skydip", "run_allan"}:
         return ", ".join(f"{k}={v}" for k, v in params.items() if v not in (None, ""))
     if action in {"chopper_in", "chopper_out"}:
         return action.replace("chopper_", "chopper ").upper()
@@ -1579,7 +1590,7 @@ def _refresh_processes_and_log(state: OperatorConsoleState) -> None:
         if record.category == "calibration" and not state.process_registry.active(
             category="calibration"
         ):
-            if state.last_active_task in {"RSky", "SkyDip"}:
+            if state.last_active_task in {"RSky", "SkyDip", "Allan"}:
                 state.last_active_task = "none"
             if state.last_manual_state == "calibration":
                 state.last_manual_state = "idle"
@@ -1749,6 +1760,17 @@ def _reset_local_console_state(
     return bool(data.get("ok")), message, data
 
 
+def _observation_progress_running(lifecycle: str, percent: Any) -> bool:
+    """Whether the progress snapshot describes an observation still in progress.
+
+    The percentage stays in the snapshot after the observation, so it only counts
+    when the lifecycle doesn't tell the observation has ended.
+    """
+    if lifecycle in {"finished", "aborted", "error", "failed"}:
+        return False
+    return lifecycle not in {"", "idle", "unknown"} or percent is not None
+
+
 def _stale_observation_state(
     state: OperatorConsoleState,
     status_state: Mapping[str, Any],
@@ -1778,16 +1800,7 @@ def _stale_observation_state(
     )
     lifecycle = str(system.get("state") or "unknown").strip().lower()
     percent = progress.get("percent")
-    nonfinal_lifecycle = lifecycle not in {
-        "",
-        "idle",
-        "unknown",
-        "finished",
-        "aborted",
-        "error",
-        "failed",
-    }
-    progress_running = bool(nonfinal_lifecycle or percent is not None)
+    progress_running = _observation_progress_running(lifecycle, percent)
     active_categories = _active_launcher_categories(state)
     active_launcher = bool(
         active_categories.intersection({"observation", "calibration"})
@@ -2374,6 +2387,58 @@ def _request_launcher_stop(
     return True, f"requested {signal_name} for local launcher(s) only: {labels}", data
 
 
+def _dispatch_antenna_remote_action(
+    state: OperatorConsoleState,
+    params: Mapping[str, Any],
+    session_id: str,
+) -> Tuple[bool, str, JsonDict]:
+    """Validate a Remote switch request under the state lock, then call ROS
+    without holding that lock so status refreshes and safety actions stay live.
+    """
+    with state.lock:
+        _refresh_processes_and_log(state)
+        _sync_authority_state(state)
+        allowed, reason = _authority_allows(state, session_id)
+        if not allowed:
+            return (
+                False,
+                reason,
+                {
+                    "action": "set_antenna_remote",
+                    "remote": params.get("remote"),
+                },
+            )
+
+        validate_site_capability(
+            state, "antenna_remote_switch", action_label="antenna Remote switch"
+        )
+        remote = params.get("remote")
+        if not isinstance(remote, bool):
+            return (
+                False,
+                "remote must be a boolean",
+                {"action": "set_antenna_remote", "remote": remote},
+            )
+        if state.action_mode == "dry-run":
+            return (
+                True,
+                f"dry-run: Remote {'ON' if remote else 'OFF'} output request was simulated",
+                {
+                    "action": "set_antenna_remote",
+                    "remote": remote,
+                    "dry_run": True,
+                    "physical_state_confirmed": False,
+                },
+            )
+        commander = _held_commander_for_session(state, session_id)
+
+    result = _load_operator_actions().set_antenna_remote(
+        remote,
+        commander=commander,
+    )
+    return _result_to_response(result)
+
+
 def dispatch_action(
     state: OperatorConsoleState,
     action: str,
@@ -2388,6 +2453,9 @@ def dispatch_action(
 
     action = str(action or "").strip()
     params = params if isinstance(params, Mapping) else {}
+    if action == "set_antenna_remote":
+        return _dispatch_antenna_remote_action(state, params, session_id)
+
     _refresh_processes_and_log(state)
     _sync_authority_state(state)
 
@@ -2721,11 +2789,13 @@ def dispatch_action(
         "start_observation",
         "run_rsky",
         "run_skydip",
+        "run_allan",
         "chopper_in",
         "chopper_out",
         "chopper_alarm_reset",
         "chopper_home",
         "chopper_recover",
+        "set_antenna_remote",
     }:
         allowed, reason = _authority_allows(state, session_id)
         if not allowed:
@@ -3083,6 +3153,63 @@ def dispatch_action(
                 message = f"{release_notice}; {message}"
         return ok, message, data
 
+    if action == "run_allan":
+        validate_site_capability(state, "allan", action_label="Allan")
+        dry_run = state.action_mode == "dry-run"
+        actions = _load_operator_actions()
+        allan_params = {
+            "load": params.get("load", "hot"),
+            "time_min": params.get("time_min", 60),
+            "settle": params.get("settle", 30),
+            "cal": params.get("cal", 10),
+            "channel": params.get("ch"),
+            "obs_file": params.get("obs"),
+            "az": params.get("az"),
+            "el": params.get("el"),
+        }
+        if any(params.get(key) not in (None, "") for key in ("az", "el")):
+            validate_mount_target(params, state.site_summary.mount_limits)
+        if not dry_run:
+            preflight = actions.run_allan(**allan_params, background=True, dry_run=True)
+            pre_ok, pre_message, pre_data = _result_to_response(preflight)
+            if not pre_ok:
+                pre_data["preflight_before_authority_release"] = True
+                return False, pre_message, pre_data
+        release_notice = _release_before_subprocess_if_needed(state, session_id)
+        stdout_path, stderr_path = _launcher_log_paths(state, "run_allan")
+        result = actions.run_allan(
+            **allan_params,
+            background=True,
+            dry_run=dry_run,
+            stdout_path=stdout_path,
+            stderr_path=stderr_path,
+        )
+        ok, message, data = _result_to_response(result)
+        if ok and not dry_run:
+            _mark_exclusive_start_guard(
+                state,
+                action=action,
+                session_id=session_id,
+                message="Allan",
+            )
+            _clear_safety_release_request(state)
+            state.last_launcher_failure = {}
+            state.last_command_az = None
+            state.last_command_el = None
+            _clear_last_mount_target(state)
+            state.last_manual_state = "calibration"
+            state.last_active_task = "Allan"
+            _register_launcher_if_needed(
+                state,
+                action=action,
+                category="calibration",
+                data=data,
+                label="calibration:Allan",
+            )
+            if release_notice:
+                message = f"{release_notice}; {message}"
+        return ok, message, data
+
     if action == "chopper_status":
         validate_site_capability(state, "chopper_status", action_label="chopper status")
         if state.action_mode == "dry-run":
@@ -3378,10 +3505,7 @@ def _operator_status_to_v7_status(
             age_text = "unknown"
 
     percent = progress.get("percent")
-    observation_progress_running = (
-        sys_state not in {"idle", "finished", "aborted", "error", "unknown"}
-        or percent is not None
-    )
+    observation_progress_running = _observation_progress_running(sys_state, percent)
     monitor_status = (
         state.progress_monitor.status(check_external=False).to_dict()
         if state.progress_monitor is not None
@@ -3901,6 +4025,8 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
         if self.path in {"/", "/index.html"}:
             self._send_text(self.server.html)
             return
+        if send_static(self, self.path):
+            return
         if self.path == "/health":
             self._send_json(
                 {
@@ -3911,6 +4037,11 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
                     ),
                     "status_refresh_ms": int(self.server.state.status_refresh_ms),
                 }
+            )
+            return
+        if self.path == "/api/time-sync":
+            self._send_json(
+                progress_manager.read_time_sync_health(self.server.state.progress_url)
             )
             return
         if self.path == "/api/status":
@@ -4063,35 +4194,82 @@ class OperatorConsoleHandler(BaseHTTPRequestHandler):
             payload.get("params") if isinstance(payload.get("params"), dict) else {}
         )
         session_id = str(payload.get("session_id") or uuid.uuid4())
-        with self.server.state.lock:
-            try:
-                manager = self.server.state.observation_log
-                obslog_user = payload.get("obslog_user")
-                if manager is not None and obslog_user not in (None, ""):
-                    manager.update_observer(obslog_user)
-                ok, reason, data = dispatch_action(
-                    self.server.state,
-                    action,
-                    params,
-                    session_id,
-                )
-            except Exception as exc:
-                ok, reason, data = (
-                    False,
-                    str(exc),
-                    {"exception_type": type(exc).__name__},
-                )
-            self.server.state.add_log(
-                ok, reason, action=action, session_id=session_id, data=data
-            )
-            if isinstance(data, Mapping):
-                _write_observation_log_for_action(
-                    self.server.state,
-                    action=action,
-                    params=params,
-                    ok=ok,
-                    data=data,
-                )
+        state = self.server.state
+        serialized_action = action in {
+            "set_antenna_remote",
+            "acquire_authority",
+            "release_authority",
+        }
+        action_guard = (
+            state.antenna_remote_action_lock if serialized_action else nullcontext()
+        )
+        with action_guard:
+            if action == "set_antenna_remote":
+                try:
+                    with state.lock:
+                        manager = state.observation_log
+                        obslog_user = payload.get("obslog_user")
+                        if manager is not None and obslog_user not in (None, ""):
+                            manager.update_observer(obslog_user)
+                    # This dispatch validates under state.lock and performs the
+                    # potentially blocking ROS service wait after releasing it.
+                    ok, reason, data = dispatch_action(
+                        state,
+                        action,
+                        params,
+                        session_id,
+                    )
+                except Exception as exc:
+                    ok, reason, data = (
+                        False,
+                        str(exc),
+                        {
+                            "exception_type": type(exc).__name__,
+                            "remote": params.get("remote"),
+                        },
+                    )
+                with state.lock:
+                    state.add_log(
+                        ok, reason, action=action, session_id=session_id, data=data
+                    )
+                    if isinstance(data, Mapping):
+                        _write_observation_log_for_action(
+                            state,
+                            action=action,
+                            params=params,
+                            ok=ok,
+                            data=data,
+                        )
+            else:
+                with state.lock:
+                    try:
+                        manager = state.observation_log
+                        obslog_user = payload.get("obslog_user")
+                        if manager is not None and obslog_user not in (None, ""):
+                            manager.update_observer(obslog_user)
+                        ok, reason, data = dispatch_action(
+                            state,
+                            action,
+                            params,
+                            session_id,
+                        )
+                    except Exception as exc:
+                        ok, reason, data = (
+                            False,
+                            str(exc),
+                            {"exception_type": type(exc).__name__},
+                        )
+                    state.add_log(
+                        ok, reason, action=action, session_id=session_id, data=data
+                    )
+                    if isinstance(data, Mapping):
+                        _write_observation_log_for_action(
+                            state,
+                            action=action,
+                            params=params,
+                            ok=ok,
+                            data=data,
+                        )
         response: JsonDict = {"ok": ok, "reason": reason, "data": data}
         if isinstance(data, Mapping):
             if data.get("progress_url") is not None:

@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 __version=$(echo $(ros2 pkg xml necst) | sed -ze s/.*\<version\>// -e s/\<.*//)
 __commands=$(for __fn in $(ls $(dirname $0)/*.py); do echo "  $(basename $__fn .py)"; done)
 __help="\033[4mNECST; NEw Control System for Telescope\033[0m (version $__version)

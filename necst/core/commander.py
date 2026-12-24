@@ -11,7 +11,7 @@ from typing import Any, Dict, Literal, Optional, Tuple, Union
 from neclib.core import read
 from neclib.utils import ConditionChecker, ParameterList
 from std_msgs.msg import String
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 
 from necst_msgs.msg import (
     AlertMsg,
@@ -168,6 +168,7 @@ class Commander(PrivilegedNode):
             "chopper_alarm_reset": service.chopper_alarm_reset.client(self),
             "chopper_home": service.chopper_home.client(self),
             "chopper_recover": service.chopper_recover.client(self),
+            "antenna_remote": service.antenna_remote.client(self),
         }
 
         self.parameters: Dict[str, ParameterList] = {}
@@ -1135,6 +1136,12 @@ class Commander(PrivilegedNode):
         except KeyError:
             raise ValueError(f"Unknown chopper maintenance command: {cmd!r}")
         return self._send_request(Trigger.Request(), self.client[client_key])
+
+    @require_privilege
+    def set_antenna_remote(self, remote: bool):
+        """Set the 1.85 m antenna CPZ-7415V Remote output request."""
+        request = SetBool.Request(data=bool(remote))
+        return self._send_request(request, self.client["antenna_remote"])
 
     @require_privilege(escape_cmd=["?"])
     def mirror(
