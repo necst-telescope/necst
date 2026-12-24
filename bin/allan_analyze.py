@@ -13,10 +13,14 @@ Both are normalized by the time average, so white noise gives 1 / (B tau).
 Spectra broken in the transfer from the spectrometer (different from both the
 previous and the next one by a factor of 2 or more) aren't used.
 
+With ``--remove-hz``, a periodic variation such as the 1.2 Hz one and its
+harmonics are subtracted before the calculation. They remain by default.
+
 Examples
 --------
 $ necst allan_analyze necst_allan_20261223_150000
 $ necst allan_analyze necst_allan_20261223_150000 --width 1 5
+$ necst allan_analyze necst_allan_20261223_150000 --remove-hz
 $ necst allan_analyze necst_allan_20261223_150000 --select board3 board4
 $ necst allan_analyze necst_allan_20261223_150000 --rest-freq 115.2712 --width 10
 
@@ -38,6 +42,7 @@ SNAPSHOT_NAME = "spectral_recording_snapshot.toml"
 MIN_PAIRS = 8
 MIN_COVERAGE = 0.95
 MIN_BINS = 4
+N_HARMONICS = 4
 
 
 @dataclass
@@ -170,6 +175,54 @@ def rebin(x: np.ndarray, n: int) -> np.ndarray:
     return x[:, : n_bin * n].reshape(len(x), n_bin, n).mean(axis=2)
 
 
+def remove_periodic(
+    series: List[np.ndarray], index: np.ndarray, dt: float, freq: float
+) -> List[np.ndarray]:
+    """Subtract a periodic variation and its harmonics from (time, bin) series.
+
+    The phase is tracked with the first series, so a slowly drifting frequency
+    is followed. Then the amplitude of each harmonic is fitted to every bin.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    n_harmonics = min(N_HARMONICS, int(0.5 / dt / freq - 1e-6))
+    if n_harmonics < 1:
+        raise ValueError(f"{freq} Hz is too high for dt = {dt:.4g} s")
+
+    weight = np.zeros(index[-1] + 1)
+    weight[index] = 1
+
+    def smooth(y: np.ndarray, sec: float) -> np.ndarray:
+        """Gaussian smoothing which ignores missing data."""
+        grid = np.zeros((len(weight),) + y.shape[1:])
+        grid[index] = y
+        norm = gaussian_filter1d(weight, sec / dt)[index]
+        smoothed = gaussian_filter1d(grid, sec / dt, axis=0)[index]
+        return smoothed / norm.reshape((-1,) + (1,) * (y.ndim - 1))
+
+    time = index * dt
+    reference = series[0][:, 0]
+    z = 2 * (reference - smooth(reference, 5)) * np.exp(-2j * np.pi * freq * time)
+    phase = 2 * np.pi * freq * time
+    phase += np.unwrap(np.angle(smooth(z.real, 4) + 1j * smooth(z.imag, 4)))
+    basis = np.array(
+        [f(h * phase) for h in range(1, n_harmonics + 1) for f in (np.cos, np.sin)]
+    ).T
+    inverse = np.linalg.pinv(basis)
+    found = np.polyfit(time, phase, 1)[0] / (2 * np.pi)
+    print(f"  removed {found:.4f} Hz and harmonics (up to {n_harmonics})")
+
+    results = []
+    for x in series:
+        result = x.copy()
+        # In pieces, not to use too much memory with many channels.
+        for i in range(0, x.shape[1], 1024):
+            piece = np.asarray(x[:, i : i + 1024], dtype=np.float64)
+            result[:, i : i + 1024] -= basis @ (inverse @ (piece - smooth(piece, 5)))
+        results.append(result)
+    return results
+
+
 def drop_broken(chunks, first_row: int = 0, ratio: float = 2.0, min_ch: int = 5):
     """Replace spectra broken in transfer with NaN, so they count as missing.
 
@@ -220,6 +273,7 @@ def analyze(
     dt: float,
     channel_hz: float,
     widths: Dict[str, int],
+    remove_hz: Optional[float] = None,
 ) -> List[Curve]:
     """Calculate all the curves of a table, from chunks of (time, channel) spectra."""
     total = []
@@ -243,11 +297,14 @@ def analyze(
         raise ValueError("Too few valid spectra; check the input of this board")
     x, index = x[good], index[good]
     index = index - index[0]
+    series = [np.concatenate(binned[label])[good] for label in widths]
+    if remove_hz:
+        x, *series = remove_periodic([x, *series], index, dt, remove_hz)
     curves = [
         make_curve("total", fill_gaps(x / x.mean(), index), dt, n_ch * channel_hz)
     ]
-    for label, n in widths.items():
-        x = np.concatenate(binned[label])[good].astype(np.float64)
+    for (label, n), values in zip(widths.items(), series):
+        x = values.astype(np.float64)
         response = x.mean(axis=0)
         # Band edges with almost no response would dominate the average.
         use = response > 0.1 * np.median(response)
@@ -333,6 +390,11 @@ def spectrometer_time(rows: np.ndarray) -> np.ndarray:
     try:
         text = [x.decode()[:24] for x in rows["time_spectrometer"]]
         time = np.array(text, dtype="datetime64[us]").astype(np.int64) / 1e6
+        # A transfer error may break a few of them.
+        offset = time - rows["time"]
+        broken = np.abs(offset - np.median(offset)) > 1
+        if broken.mean() < 0.01:
+            time[broken] = rows["time"][broken] + np.median(offset)
         if np.all(np.diff(time) > 0):
             return time
     except (ValueError, UnicodeDecodeError):
@@ -411,6 +473,7 @@ def analyze_record(
     bandwidth_mhz: Optional[float] = None,
     chunk_size: int = 500,
     select: Optional[List[str]] = None,
+    remove_hz: Optional[float] = None,
 ) -> Dict[str, List[Curve]]:
     import necstdb
 
@@ -481,7 +544,12 @@ def analyze_record(
                 for i in range(section.start, section.stop, chunk_size)
             )
             curves = analyze(
-                drop_broken(chunks, section.start), index, dt, channel_hz, widths
+                drop_broken(chunks, section.start),
+                index,
+                dt,
+                channel_hz,
+                widths,
+                remove_hz,
             )
         except ValueError as e:
             # Don't lose the results of other tables.
@@ -518,6 +586,15 @@ def main() -> None:
         help="Velocity widths to average in km/s, 0 for 1 channel. (default: 0 1 5)",
     )
     p.add_argument(
+        "--remove-hz",
+        type=float,
+        nargs="?",
+        const=1.2,
+        metavar="HZ",
+        help="Subtract a periodic variation of this frequency and its harmonics. "
+        "1.2 Hz if the value is omitted. (default: not removed)",
+    )
+    p.add_argument(
         "--select",
         nargs="+",
         metavar="NAME",
@@ -548,12 +625,21 @@ def main() -> None:
     if not args.record.is_dir():
         p.error(f"{args.record} is not a directory")
 
+    if args.remove_hz is not None and not (0 < args.remove_hz < np.inf):
+        p.error("--remove-hz must be positive")
+
     record = args.record.resolve()
     results = analyze_record(
-        record, args.width, args.rest_freq, args.bandwidth, select=args.select
+        record,
+        args.width,
+        args.rest_freq,
+        args.bandwidth,
+        select=args.select,
+        remove_hz=args.remove_hz,
     )
     args.output.mkdir(parents=True, exist_ok=True)
-    stem = args.output / f"{record.name}_allan"
+    removed = f"_removed{args.remove_hz:g}Hz" if args.remove_hz else ""
+    stem = args.output / f"{record.name}_allan{removed}"
     plot(record, results, Path(f"{stem}.png"))
     print(f"Saved {stem}.png")
 

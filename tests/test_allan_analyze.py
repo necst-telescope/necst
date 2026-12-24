@@ -84,6 +84,40 @@ def test_level_change_is_not_broken():
     assert result == pytest.approx(spectra)
 
 
+def test_periodic_variation_is_removed(capsys):
+    rng = np.random.default_rng(0)
+    n, n_ch, channel_hz, dt = 6000, 64, 2.5e6, 0.1
+    time = np.arange(n) * dt
+    # Frequency drifts around 1.2 Hz; the shape of the band also varies.
+    phase = 2 * np.pi * 1.1994 * time + 0.8 * np.sin(2 * np.pi * time / 400)
+    shape = np.linspace(-0.5, 1.5, n_ch)
+    wave = 0.02 * (np.sin(phase) + 0.3 * np.sin(2 * phase))
+    noise = rng.normal(size=(n, n_ch)) / np.sqrt(channel_hz * dt)
+    spectra = 5 * (1 + noise + wave[:, None] * shape)
+    index = np.delete(np.arange(n), [1000, 1001, 3000])
+    spectra = spectra[index]
+    raw = allan.analyze([spectra], index, dt, channel_hz, {"1": 1})
+    removed = allan.analyze([spectra], index, dt, channel_hz, {"1": 1}, remove_hz=1.2)
+    assert "removed 1.199" in capsys.readouterr().out
+    for before, after in zip(raw, removed):
+        short = after.tau < 1
+        assert before.avar[short][0] > 3 * before.white[short][0]
+        assert after.avar[short] == pytest.approx(after.white[short], rel=0.2)
+
+
+def test_broken_timestamps_are_replaced():
+    pc = 1.8e9 + np.arange(1000) * 0.1
+    stamp = (pc - 0.07).copy()
+    stamp[500] += 230
+    rows = np.zeros(1000, dtype=[("time", "f8"), ("time_spectrometer", "S32")])
+    rows["time"] = pc
+    rows["time_spectrometer"] = [
+        f"{np.datetime64(int(round(t * 1e6)), 'us')}GPS".encode() for t in stamp
+    ]
+    time = allan.spectrometer_time(rows)
+    assert np.diff(time) == pytest.approx(0.1, abs=1e-3)
+
+
 def test_board_without_signal():
     with pytest.raises(ValueError, match="Too few valid spectra"):
         allan.analyze([np.zeros((100, 8))], np.arange(100), 0.1, 1e5, {"1": 1})
