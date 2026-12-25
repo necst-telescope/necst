@@ -1,0 +1,16 @@
+# necst のコンテナ 2 つを 2 台の PC に見立てる。試験用
+name: quicklook-test
+
+x-pc: &pc
+  image: necst-quicklook-test
+  build:
+    context: ../../..
+    dockerfile: docker/quicklook/test/Dockerfile
+  command: sleep infinity
+  init: true
+
+services:
+  spectrometer-pc: *pc
+  main-pc:
+    <<: *pc
+    ports: ["127.0.0.1:8094:8094"]
