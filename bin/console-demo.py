@@ -476,6 +476,7 @@ wa-dialog.obs-chooser::part(title) { font-size: var(--necst-fs-title); }
     <nav class="necst-seg" aria-label="Pages">
       <span aria-current="page">Console</span>
       <wa-button id="openProgress" appearance="plain" title="Start or open the progress-monitor server managed by this console. If this console exits, only a console-owned progress server stops.">Progress &#8599;</wa-button>
+      <a id="navQuicklook" href="#" target="_blank" rel="noopener">Quicklook &#8599;</a>
     </nav>
     <wa-badge id="modeBadge" variant="warning" pill>LIVE</wa-badge>
     <span class="necst-appbar-spacer"></span>
@@ -3506,6 +3507,20 @@ qs('runtimeProcesses').addEventListener('click', async (ev) => {
   if (confirm(`Force-kill local launcher pid=${pid}?\n\nUse only when this local launcher is stuck and hardware is already confirmed safe.\n\nThis does NOT send telescope STOP, recorder STOP, or XFFTS STOP.`)) await api('terminate_process', {pid});
 });
 qs('openProgress').addEventListener('click', launchOrOpenProgress);
+// Spectral quicklook viewer (necst-quicklook viewer).  Set once with
+// ?quicklook=URL; default is port 8094 on the console host.
+(function setupQuicklookLink() {
+  const link = qs('navQuicklook');
+  if (!link) return;
+  let url = '';
+  try {
+    const q = new URLSearchParams(window.location.search).get('quicklook');
+    if (q) { url = q; localStorage.setItem('necst-quicklook-url', q); }
+    else url = localStorage.getItem('necst-quicklook-url') || '';
+  } catch (_) {}
+  link.href = url || `${window.location.protocol}//${window.location.hostname}:8094/`;
+  link.title = 'Spectral quicklook viewer (set with ?quicklook=URL; default port 8094)';
+})();
 // Resizable two-column layout.  The left column width is stored per browser.
 (function setupColumnSplitter() {
   const grid = qs('mainGrid'), handle = qs('colSplitter');

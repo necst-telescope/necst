@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""NECST spectral quicklook demo (see docs/quicklook/implementation_ja.md)."""
+
+import sys
+from pathlib import Path
+
+try:
+    from necst.quicklook.cli import main_demo
+except ImportError:
+    # Analysis PCs without ROS: import the stdlib/NumPy-only subpackage directly.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "necst"))
+    from quicklook.cli import main_demo  # type: ignore[no-redef]
+
+raise SystemExit(main_demo())

@@ -24,6 +24,12 @@ def _console_log(argv: list[str]) -> int:
     return int(main(argv))
 
 
+def _quicklook(argv: list[str]) -> int:
+    from .quicklook.cli import main
+
+    return int(main(argv))
+
+
 def _az_unwrap_state(argv: list[str]) -> int:
     from .ctrl.antenna.az_unwrap import main
 
@@ -34,6 +40,7 @@ COMMANDS: dict[str, Callable[[list[str]], int]] = {
     "console": _console,
     "console-log": _console_log,
     "az-unwrap-state": _az_unwrap_state,
+    "quicklook": _quicklook,
 }
 
 
