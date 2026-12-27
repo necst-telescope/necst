@@ -22,20 +22,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import process_manager
+from . import process_manager, progress_health
 
 
 def _now() -> float:
     return time.time()
 
 
+def _read_health(url: str, timeout: float) -> Dict[str, Any]:
+    port = progress_health.local_port(url)
+    if port is not None:
+        return progress_health.read_health(port, timeout)
+    # External monitors may be on another host or behind a URL prefix.
+    with urllib.request.urlopen(
+        url.rstrip("/") + "/api/health", timeout=timeout
+    ) as response:
+        return json.loads(response.read(256 * 1024))
+
+
 def read_time_sync_health(progress_url: str) -> Dict[str, Any]:
     """Read the progress monitor's cached NTP results without touching its lifecycle."""
     try:
-        with urllib.request.urlopen(
-            progress_url.rstrip("/") + "/api/health", timeout=0.5
-        ) as response:
-            payload = json.loads(response.read(256 * 1024).decode("utf-8"))
+        payload = _read_health(progress_url, 0.5)
         sync = payload.get("time_sync") if isinstance(payload, dict) else None
         if isinstance(sync, dict) and sync.get("enabled") is False:
             return {"enabled": False}
@@ -124,20 +132,12 @@ class ProgressMonitorManager:
         self._last_health: Dict[str, Any] = {}
         self._external_detected: bool = False
 
-    def _health_url(self) -> str:
-        return self.url.rstrip("/") + "/api/health"
-
     def check_health(
         self, *, timeout_sec: float = 0.25
     ) -> Tuple[bool, Dict[str, Any], str]:
-        """Return ``(ok, payload, message)`` from /api/health."""
-
+        """Check local IPC or a remote monitor's compatibility endpoint."""
         try:
-            with urllib.request.urlopen(
-                self._health_url(), timeout=float(timeout_sec)
-            ) as resp:
-                raw = resp.read(1024 * 256)
-            payload = json.loads(raw.decode("utf-8") or "{}")
+            payload = _read_health(self.url, float(timeout_sec))
             if not isinstance(payload, dict):
                 payload = {"payload": payload}
             ok = bool(payload.get("ok", True))
@@ -285,7 +285,7 @@ class ProgressMonitorManager:
         self._command = command
         self._started_at = _now()
 
-        # Give the HTTP server a short chance to bind and answer health.  If it
+        # Give the Panel server a short chance to bind and answer health.  If it
         # is still starting but the process is alive, report success with a
         # pending health status; the browser can refresh and try again.
         last_message = "progress monitor launch requested"

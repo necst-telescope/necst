@@ -1,0 +1,327 @@
+{% extends base %}
+{% block postamble %}
+{{ super() }}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/necst-assets/necst-theme.css">
+<style>
+:root {
+  color-scheme: dark;
+  --ok: var(--necst-success-text); --warn: var(--necst-warning-text); --err: var(--necst-danger-text);
+  --bg: var(--necst-page); --fg: var(--necst-text); --panel: var(--necst-surface); --muted: var(--necst-text-quiet);
+  --border: var(--necst-border); --plot-text: var(--necst-text);
+  --c-done: #5fd48a; --c-cur: #f5b83d; --c-pend: #6b7380; --c-enc: #6db3ff;
+  --grid-row-h: 4px; --grid-gap: 16px;
+}
+body { margin: 0; padding: 0; line-height: 1.35; font-size: var(--necst-fs-body); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+a { color: var(--necst-brand-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.badge { font-size: var(--necst-fs-label); font-weight: 600; }
+.badge[variant="success"] { background-color: var(--necst-success-quiet); color: var(--necst-success-text); border-color: transparent; }
+.badge[variant="brand"] { background-color: var(--necst-brand-quiet); color: var(--necst-brand-text); border-color: transparent; }
+.badge[variant="warning"] { background-color: var(--necst-warning-quiet); color: var(--necst-warning-text); border-color: transparent; }
+.badge[variant="danger"] { background-color: var(--necst-danger-quiet); color: var(--necst-danger-text); border-color: transparent; }
+.badge[variant="neutral"] { background-color: var(--necst-surface-2); color: var(--necst-text-quiet); border-color: transparent; }
+.badge[hidden] { display: none; }
+button { font-size: var(--necst-fs-body); }
+
+/* app bar (shared .necst-appbar styles live in necst-theme.css) */
+.clocks { gap: 12px; }
+.clock { display: inline-flex; align-items: baseline; gap: 6px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); font-weight: 600; letter-spacing: .04em; }
+.clock b { color: var(--necst-text); font-size: 17px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.timesrc { font-size: var(--necst-fs-label); color: var(--necst-text-quiet); font-weight: 600; letter-spacing: .02em; }
+.timesrc.ok { color: var(--necst-text-quiet); }
+.timesrc.critical { color: var(--necst-danger-text); }
+.timesrc.warning { color: var(--necst-warning-text); }
+
+main { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+
+/* alerts */
+aside#alerts { padding: 10px 16px; font-size: var(--necst-fs-body); border-radius: 10px; }
+aside#alerts[variant="success"] { background-color: var(--necst-success-quiet); border-color: #1d5a3a; }
+aside#alerts[variant="danger"] { background-color: var(--necst-danger-quiet); border-color: var(--necst-danger-border); }
+aside#alerts[variant="warning"] { background-color: var(--necst-warning-quiet); border-color: var(--necst-warning-border); }
+.alert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.alert-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; background: var(--necst-success-text); }
+aside[variant="danger"] .alert-dot { background: var(--necst-danger-text); }
+aside[variant="warning"] .alert-dot { background: var(--necst-warning-text); }
+.alert-title { font-size: var(--necst-fs-value); font-weight: 700; }
+aside[variant="success"] .alert-title { color: var(--necst-success-text); }
+aside[variant="danger"] .alert-title { color: var(--necst-danger-text); }
+aside[variant="warning"] .alert-title { color: var(--necst-warning-text); }
+.alert-list { display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--necst-text); }
+.alert-list span + span::before { content: "·"; margin: 0 .6em; color: var(--necst-text-quiet); }
+.alert-list .lv-warning { color: var(--necst-warning-text); }
+#message:empty { display: none; }
+#message { font-size: var(--necst-fs-body); color: var(--necst-text-quiet); }
+
+/* cards */
+section.card, section.hero { --spacing: 16px; border: 1px solid; border-radius: 12px; border-color: var(--necst-card-border, var(--necst-border)); background-color: var(--necst-surface); box-shadow: none; box-sizing: border-box; position: relative; min-width: 0; }
+section.card { height: 100%; min-height: 0; overflow: hidden; font-size: var(--necst-fs-body); }
+section.card > .card-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
+section.hero { padding: 18px 20px; }
+section .card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+section .card-head h2 { line-height:1.2; margin: 0; font-size: var(--necst-fs-title); font-weight: 650; white-space: nowrap; }
+section .card-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+section .card-actions { display: inline-flex; align-items: center; gap: 6px; }
+.card-content { --card-visual-scale: 1; transform-origin: top left; }
+.card-content > * + * { margin-top: 10px; }
+
+/* key / value rows */
+.kv { display: grid; grid-template-columns: minmax(5.2rem, 9rem) minmax(0, 1fr); gap: 5px 14px; align-items: baseline; line-height: 1.3; }
+.k { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.v { min-width: 0; overflow-wrap: break-word; word-break: normal; font-size: var(--necst-fs-value); }
+.traceview .v, .eventview .v { overflow-wrap: anywhere; }
+#paths .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filesview .kv { grid-template-columns: 5.4rem minmax(0, 1fr); }
+.v.important-pos { font-weight: 600; }
+.v.ok-pos { color: var(--necst-text); }
+.v.warning-pos { color: var(--necst-warning-text); font-weight: 600; }
+.v.critical-pos { color: var(--necst-danger-text); font-weight: 600; }
+.v.muted-pos { color: var(--necst-text-quiet); }
+.status { font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--necst-surface-2); font-size: var(--necst-fs-label); }
+.status.running { color: var(--necst-success-text); background: var(--necst-success-quiet); }
+.status.finished { color: var(--necst-brand-text); background: var(--necst-brand-quiet); }
+.status.error, .status.aborted { color: var(--necst-danger-text); background: var(--necst-danger-quiet); }
+.status.cleanup { color: var(--necst-warning-text); background: var(--necst-warning-quiet); }
+.unwrap-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.nowrap { white-space: nowrap; }
+.small { font-size: var(--necst-fs-label); color: var(--necst-text-quiet); }
+.err { color: var(--necst-danger-text); font-weight: 700; }
+.important { font-weight: 700; color: var(--necst-warning-text); }
+.notice { margin: 0; padding: 8px 14px; border: 1px solid var(--necst-border); border-radius: 10px; background: var(--necst-surface); color: var(--necst-text); }
+
+/* hero */
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 2fr); gap: 20px 28px; align-items: start; }
+.hero-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.hero-title h1 { margin: 0; font-size: var(--necst-fs-big); line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+.hero-kv { grid-template-columns: 5.4rem minmax(0, 1fr); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { background: var(--necst-surface-2); border: 1px solid transparent; border-radius: 10px; padding: 10px 16px 12px; min-width: 0; }
+.tile.warning { border-color: var(--necst-warning-border); }
+.tile.danger { border-color: var(--necst-danger-border); }
+.tile .t-label { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.tile .t-value { font-size: var(--necst-fs-big); font-weight: 700; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tile .t-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); overflow-wrap: anywhere; }
+.tile .t-sub.warning { color: var(--necst-warning-text); }
+.tile .t-sub.danger { color: var(--necst-danger-text); }
+.t-value.brand { color: var(--necst-brand-text); }
+.t-value.ok { color: var(--necst-success-text); }
+.t-value.warning { color: var(--necst-warning-text); }
+.t-value.danger { color: var(--necst-danger-text); }
+.hero-progress { margin-top: 14px; }
+.hero-progress .row { display: flex; justify-content: space-between; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); margin-bottom: 6px; }
+.hero-progress .row b { color: var(--necst-text); }
+.hero-details { margin-top: 12px; }
+.hero-details summary { cursor: pointer; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.hero-details .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; margin-top: 10px; }
+.hero-details h3 { margin: 0 0 6px; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); font-weight: 600; }
+
+/* grid of draggable cards */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; grid-auto-rows: var(--grid-row-h); gap: var(--grid-gap); align-items: stretch; }
+.azel { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+.azel .a-label { color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+.azel .a-big { font-size: var(--necst-fs-big); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.azel .a-cmd { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); font-variant-numeric: tabular-nums; }
+
+/* plan view */
+.planview .card-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 10px; }
+.planview .card-content > * + * { margin-top: 0; }
+.legend { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: center; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); flex: 0 0 auto; }
+.legend .sw { display: inline-block; width: 16px; height: 0; border-top: 3px solid currentColor; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.plotbox { flex: 1 1 auto; min-height: 220px; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; box-sizing: border-box; background: var(--necst-field); border: 1px solid var(--necst-border); border-radius: 8px; --bg: var(--necst-field); color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
+.plotbox svg { display: block; width: var(--plan-plot-render-w, 100%); height: var(--plan-plot-render-h, 100%); max-width: none; max-height: none; color: var(--plot-text); flex: 0 0 auto; }
+.plotbox svg text { fill: currentColor; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+.axis-label { font-size: var(--card-plot-font-size, 13px); fill: currentColor; }
+.plot-note { font-size: var(--card-plot-font-size, 12px); fill: currentColor; }
+.planinfo { flex: 0 0 auto; grid-template-columns: 4.2rem minmax(0, 1fr); }
+#plotScaleReadout { min-width: 2.6rem; text-align: right; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+
+/* tables / terminal */
+table { border-collapse: collapse; width: 100%; font-size: var(--necst-fs-body); table-layout: fixed; }
+th, td { border-bottom:1px solid var(--border); text-align: left; padding: 6px 10px; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
+th { color: var(--necst-text-quiet); font-weight: 600; font-size: var(--necst-fs-label); }
+tbody tr:last-child td { border-bottom:0 }
+tbody tr:nth-child(odd) { background: var(--necst-surface-2); }
+tbody tr td:first-child, thead th:first-child { border-radius: 0; }
+#events { overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; }
+#events table { table-layout: auto; }
+#events th:nth-child(1), #events td:nth-child(1) { width: 6rem; white-space: nowrap; }
+#events th:nth-child(2), #events td:nth-child(2) { width: 9rem; }
+#events td.ev-danger { color: var(--necst-danger-text); }
+#events td.ev-warning { color: var(--necst-warning-text); }
+pre { white-space: pre-wrap; overflow: auto; margin: 0; font-size: var(--necst-fs-body); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#terminal { max-height: none; }
+
+.footer-note { padding: 0 24px 20px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
+
+/* layout editor (unlock mode) */
+body.layout-unlocked .grid { background-image: linear-gradient(to right, #f5b83d22 1px, transparent 1px), linear-gradient(to bottom, #f5b83d18 1px, transparent 1px); background-size: calc((100% - 11*var(--grid-gap))/12 + var(--grid-gap)) calc(var(--grid-row-h) + var(--grid-gap)); }
+body.layout-unlocked section.card { outline: 1px dashed #f5b83d88; cursor: grab; }
+body.layout-unlocked section.card .card-head h2::after { content: "  drag / resize / font"; font-size: 12px; color: var(--necst-warning-text); font-weight: 500; }
+body.layout-unlocked section.card.dragging { opacity: .55; cursor: grabbing; }
+body.layout-unlocked section.card.drag-over { outline: 2px solid #f5b83d; }
+body.layout-unlocked .plotbox, body.layout-unlocked pre, body.layout-unlocked table { pointer-events: none; }
+.card-font-tools { display: none; position: absolute; right: 8px; bottom: 8px; align-items: center; gap: 4px; z-index: 4; font-size: 12px; line-height: 1; touch-action: manipulation; }
+body.layout-unlocked .card-font-tools, section.card:hover .card-font-tools { display: flex; }
+.card-font-btn, .card-font-reset { font: inherit; line-height: 1; padding: 4px 7px; border: 1px solid var(--necst-border); border-radius: 999px; background: var(--necst-surface-2); color: var(--necst-text); cursor: pointer; }
+.card-font-btn:hover, .card-font-reset:hover { background: var(--necst-border); }
+.card-font-reset { min-width: 2.8rem; text-align: center; color: var(--necst-text-quiet); }
+body.layout-unlocked .card-font-tools { pointer-events: auto; }
+.resize-grip { display: none; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-right: 2px solid var(--necst-warning-text); border-bottom: 2px solid var(--necst-warning-text); opacity: .75; cursor: nwse-resize; border-radius: 2px; z-index: 5; }
+body.layout-unlocked .resize-grip { display: block; pointer-events: auto; }
+body.layout-unlocked .card-font-tools { right: 26px; }
+body.layout-unlocked section.card.resizing { outline: 2px solid var(--necst-warning-text); cursor: nwse-resize; }
+
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  main { padding: 12px; }
+  /* Narrow browser windows must fall back to a normal vertical dashboard.
+     Keep user-defined order via flexbox order, but ignore grid row/column spans.
+     Without this, grid-auto-rows makes each auto-placed card collapse to one
+     tiny row when the viewport becomes narrow. */
+  .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
+  section.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+  section.card > .card-body { overflow: visible; flex: 0 0 auto; }
+  .planview .card-content { flex: 0 0 auto; }
+  .plotbox { min-height: 260px; }
+  .planview .card-content { height: auto; }
+  .planview .plotbox { height: min(88vw, 520px) !important; min-height: 270px; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-details .two-col { grid-template-columns: minmax(0, 1fr); }
+}
+body.narrow-layout main { padding: 12px; }
+body.narrow-layout .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
+body.narrow-layout section.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+body.narrow-layout section.card > .card-body { overflow: visible; flex: 0 0 auto; }
+body.narrow-layout .planview .card-content { flex: 0 0 auto; }
+body.narrow-layout .plotbox { min-height: 260px; }
+body.narrow-layout .planview .card-content { height: auto; }
+body.narrow-layout .planview .plotbox { height: min(88vw, 520px) !important; min-height: 270px; }
+body.narrow-layout .hero-grid { grid-template-columns: minmax(0, 1fr); }
+body.narrow-layout .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr); }
+* { box-sizing:border-box }
+button, #layoutMenuButton { color:var(--fg); background:transparent; border:1px solid var(--border); padding:0 14px; height:38px; border-radius:6px; font:600 14px var(--necst-font); cursor:pointer }
+button:hover, #layoutMenuButton:hover { background:var(--necst-surface-2) }
+.badge { display:inline-flex; align-items:center; min-height:24.75px; line-height:1; padding:2px 9.125px; border-radius:999px; white-space:nowrap }
+#alerts { border:1px solid }
+section.card { display:flex; flex-direction:column }
+.card-bar { display:flex; align-items:center; gap:8px; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border) }
+.card-bar > :last-child { flex-shrink:0 }
+.card-bar > .card-head { flex-shrink:1 }
+.hero-details { border:1px solid var(--border); border-radius:8px; padding:14px 16px }
+.hero-details summary { font-weight:600 }
+#layoutMenu { position:relative }
+#layoutMenuButton { min-width:102.5px; display:flex; align-items:center; gap:12px; list-style:none }
+#layoutMenuButton::after { content:"▾" }
+#layoutOptions { position:absolute; top:100%; right:0; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px; min-width:185px; z-index:10; box-shadow:0 8px 20px #0006 }
+#layoutOptions button { width:100%; border:none; text-align:left }
+.json-link { display:inline-flex; height:38px; align-items:center }
+#terminalOpen, .json-link { color:var(--necst-brand-text); border:none; padding:0 12px; font-weight:600 }
+#terminalDrawer { margin:0 0 0 auto; height:100%; max-height:100%; width:min(780px,94vw); border:1px solid var(--border); padding:20px; background:var(--panel); color:var(--fg) }
+#terminalDrawer::backdrop { background:#0007 }
+#terminalDrawer form { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px }
+#terminalDrawer pre { white-space:pre-wrap; overflow-wrap:anywhere }
+#bar { height:10px; overflow:hidden; border-radius:6px }
+</style>
+{% endblock %}
+{% block contents %}
+<header class="appbar necst-appbar" id="progressHeader" data-accent="neutral">
+  <div class="necst-appbar-inner">
+    <a class="necst-brand" href="/" title="NECST Observation Progress">
+      <span class="necst-brand-text"><span class="necst-title"><b>NECST</b> Observation Progress</span><span class="necst-site" id="siteLabel">site: &ndash;</span></span>
+    </a>
+    <nav class="necst-seg" aria-label="Pages"><a id="navConsole" href="#">Console</a><a class="active" aria-current="page" href="/">Progress</a></nav>
+    <span class="necst-appbar-spacer"></span>
+    <div class="necst-pill compact clocks" title="Server time (UTC) and local sidereal time">
+      <span class="clock">UTC <b id="clockUtc">--:--:--</b></span>
+      <span class="clock">LST <b id="clockLst">--:--:--</b></span>
+      <span class="timesrc" id="timeSrc" title="Time source reported by the spectrometer (IRIG-B)">GPS &middot; IRIG-B</span>
+    </div>
+    <span class="badge" id="freshBadge" variant="neutral">Connecting&hellip;</span>
+    <span class="badge" variant="neutral" title="This page only reads status; it cannot send commands">Read-only</span>
+    <span class="necst-vsep" aria-hidden="true"></span>
+    <details id="layoutMenu">
+      <summary id="layoutMenuButton" title="Card layout tools">Layout</summary>
+      <div id="layoutOptions">
+      <button id="layoutRowMinus" title="Make grid rows shorter">Row &minus;</button>
+      <button id="layoutRowPlus" title="Make grid rows taller">Row +</button>
+      <button id="layoutToggle" title="Unlock card layout editing">Layout: locked</button>
+      <button id="layoutReset" title="Restore the standard card order and grid sizes">Reset layout</button>
+    </div></details>
+    <a class="json-link" href="/api/state" target="_blank" appearance="plain" size="s" title="Raw progress state (JSON)">JSON</a>
+  </div>
+</header>
+<main>
+<aside id="alerts" variant="success"><div class="alert-row"><span class="alert-dot"></span><span class="alert-title" id="alertTitle">No alerts</span><span class="alert-list" id="alertList"></span></div></aside>
+<div id="message"></div>
+
+<section class="hero" id="hero" appearance="outlined">
+  <div class="hero-grid">
+    <div>
+      <div class="hero-title"><h1 id="heroTarget">-</h1><span class="badge" id="heroType" variant="brand" hidden></span><span class="badge" id="heroState" variant="neutral" hidden></span></div>
+      <div class="kv hero-kv" id="heroKv"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile" id="tileLines"><div class="t-label" id="tileLinesLabel">Scan lines</div><div class="t-value brand" id="tileLinesValue">-</div><div class="t-sub" id="tileLinesSub">-</div></div>
+      <div class="tile" id="tileElapsed"><div class="t-label">Elapsed</div><div class="t-value" id="tileElapsedValue">-</div><div class="t-sub" id="tileElapsedSub">since start</div></div>
+      <div class="tile" id="tileRemaining"><div class="t-label">Remaining</div><div class="t-value" id="tileRemainingValue">-</div><div class="t-sub" id="tileRemainingSub">-</div></div>
+      <div class="tile" id="tilePhase"><div class="t-label">Phase</div><div class="t-value ok" id="tilePhaseValue">-</div><div class="t-sub" id="tilePhaseSub">-</div></div>
+    </div>
+  </div>
+  <div class="hero-progress"><div class="row"><span id="heroProgressLabel">Progress</span><b id="heroPct">0 %</b></div><div id="bar">{{ embed(roots.completion) }}</div></div>
+  <details class="hero-details"><summary>All observation / plan fields</summary><div class="two-col"><div><h3>Observation</h3><div class="kv" id="observation"></div></div><div><h3>Plan</h3><div class="kv" id="plan"></div></div></div></details>
+</section>
+
+<div class="grid">
+<section class="card planview" data-card-id="planview">
+  <div class="card-bar"><div class="card-head"><h2>Plan view</h2><span class="card-sub" id="planviewSub">equal scale</span></div><div class="card-actions plot-scale-tools" title="Change the Plan View plot size inside this card"><button id="plotScaleMinus" size="s" appearance="outlined" title="Make Plan View smaller">&minus;</button><button id="plotScaleReset" size="s" appearance="outlined" title="Fit Plan View to card">Fit</button><button id="plotScalePlus" size="s" appearance="outlined" title="Make Plan View larger">+</button><span id="plotScaleReadout">100%</span></div></div>
+  <div class="card-body"><div class="card-content">
+<div class="legend"><span style="color:var(--c-done)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Done</span></span><span style="color:var(--c-cur)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Current</span></span><span style="color:var(--c-pend)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Pending</span></span><span style="color:var(--c-enc)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Encoder</span></span></div>
+<div id="plotview" class="plotbox">-</div>
+<div class="kv planinfo" id="planinfo"></div></div></div>
+</section>
+<section class="card positionview" data-card-id="position">
+  <div class="card-bar"><div class="card-head"><h2>Live position</h2><span class="card-sub" id="positionSub">AltAz</span></div><span class="badge" id="positionBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="azel" id="positionBig"></div><div class="kv" id="position"></div></div></div>
+</section>
+<section class="card spectrometerview" data-card-id="spectrometer">
+  <div class="card-bar"><div class="card-head"><h2>Spectrometer</h2></div><span class="badge" id="spectrometerBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="spectrometer"></div></div></div>
+</section>
+<section class="card activityview" data-card-id="activity">
+  <div class="card-bar"><div class="card-head"><h2>Activity</h2></div><span class="badge" id="activityBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="activity"></div></div></div>
+</section>
+<section class="card queueview" data-card-id="queue">
+  <div class="card-bar"><div class="card-head"><h2>Command queue</h2></div><span class="badge" id="queueBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="queue"></div></div></div>
+</section>
+<section class="card traceview" data-card-id="trace">
+  <div class="card-bar"><div class="card-head"><h2>System trace</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="trace"></div></div></div>
+</section>
+<section class="card envview" data-card-id="environment">
+  <div class="card-bar"><div class="card-head"><h2>Environment</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="environment"></div></div></div>
+</section>
+<section class="card geometryview" data-card-id="geometry">
+  <div class="card-bar"><div class="card-head"><h2>Geometry</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="geometry"></div></div></div>
+</section>
+<section class="card eventview" data-card-id="events">
+  <div class="card-bar"><div class="card-head"><h2>Recent events</h2><span class="card-sub">last 10</span></div><a href="/api/events?limit=200" target="_blank" rel="noopener" title="Open the full event log as JSON">Show all</a></div>
+  <div class="card-body"><div class="card-content"><div id="events"></div></div></div>
+</section>
+<section class="card filesview" data-card-id="files">
+  <div class="card-bar"><div class="card-head"><h2>Files</h2></div><button id="terminalOpen" size="s" appearance="plain" variant="brand" title="Open the rendered terminal text view">Terminal view</button></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="paths"></div></div></div>
+</section>
+</div>
+</main>
+<div class="footer-note">{{ embed(roots.dashboard) }}</div>
+<dialog id="terminalDrawer"><form method="dialog"><b>Terminal view</b><button aria-label="Close">×</button></form><pre id="terminal"></pre></dialog>
+{% endblock %}
