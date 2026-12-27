@@ -47,7 +47,10 @@ setup(
         ("share/" + package_name, ["package.xml"]),
     ],
     install_requires=["setuptools"],
-    extras_require={"progress": ["panel>=1.8,<2"]},
+    extras_require={
+        "progress": ["panel>=1.8,<2"],
+        "ui-demo": ["panel>=1.8,<2", "nicegui>=3,<4"],
+    },
     zip_safe=True,
     maintainer="Kaoru Nishikawa",
     maintainer_email="k.nishikawa@a.phys.nagoya-u.ac.jp",
