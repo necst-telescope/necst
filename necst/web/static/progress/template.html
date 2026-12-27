@@ -2,10 +2,7 @@
 {% block postamble %}
 {{ super() }}
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>document.documentElement.classList.add('wa-dark');</script>
-<link rel="stylesheet" href="/necst-assets/vendor/webawesome-3.16.0/styles/webawesome.css">
 <link rel="stylesheet" href="/necst-assets/necst-theme.css">
-<script type="module" src="/necst-assets/vendor/webawesome-3.16.0/webawesome.loader.js" data-webawesome="/necst-assets/vendor/webawesome-3.16.0"></script>
 <style>
 :root {
   color-scheme: dark;
@@ -18,15 +15,14 @@
 body { margin: 0; padding: 0; line-height: 1.35; font-size: var(--necst-fs-body); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 a { color: var(--necst-brand-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
-wa-badge { font-size: var(--necst-fs-label); font-weight: 600; }
-wa-badge[variant="success"] { background-color: var(--necst-success-quiet); color: var(--necst-success-text); border-color: transparent; }
-wa-badge[variant="brand"] { background-color: var(--necst-brand-quiet); color: var(--necst-brand-text); border-color: transparent; }
-wa-badge[variant="warning"] { background-color: var(--necst-warning-quiet); color: var(--necst-warning-text); border-color: transparent; }
-wa-badge[variant="danger"] { background-color: var(--necst-danger-quiet); color: var(--necst-danger-text); border-color: transparent; }
-wa-badge[variant="neutral"] { background-color: var(--necst-surface-2); color: var(--necst-text-quiet); border-color: transparent; }
-wa-badge[hidden] { display: none; }
-wa-button { font-size: var(--necst-fs-body); }
-wa-button::part(base) { font-size: var(--necst-fs-body); }
+.badge { font-size: var(--necst-fs-label); font-weight: 600; }
+.badge[variant="success"] { background-color: var(--necst-success-quiet); color: var(--necst-success-text); border-color: transparent; }
+.badge[variant="brand"] { background-color: var(--necst-brand-quiet); color: var(--necst-brand-text); border-color: transparent; }
+.badge[variant="warning"] { background-color: var(--necst-warning-quiet); color: var(--necst-warning-text); border-color: transparent; }
+.badge[variant="danger"] { background-color: var(--necst-danger-quiet); color: var(--necst-danger-text); border-color: transparent; }
+.badge[variant="neutral"] { background-color: var(--necst-surface-2); color: var(--necst-text-quiet); border-color: transparent; }
+.badge[hidden] { display: none; }
+button { font-size: var(--necst-fs-body); }
 
 /* app bar (shared .necst-appbar styles live in necst-theme.css) */
 .clocks { gap: 12px; }
@@ -40,18 +36,18 @@ wa-button::part(base) { font-size: var(--necst-fs-body); }
 main { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
 
 /* alerts */
-wa-callout#alerts { padding: 10px 16px; font-size: var(--necst-fs-body); border-radius: 10px; }
-wa-callout#alerts[variant="success"] { background-color: var(--necst-success-quiet); border-color: #1d5a3a; }
-wa-callout#alerts[variant="danger"] { background-color: var(--necst-danger-quiet); border-color: var(--necst-danger-border); }
-wa-callout#alerts[variant="warning"] { background-color: var(--necst-warning-quiet); border-color: var(--necst-warning-border); }
+aside#alerts { padding: 10px 16px; font-size: var(--necst-fs-body); border-radius: 10px; }
+aside#alerts[variant="success"] { background-color: var(--necst-success-quiet); border-color: #1d5a3a; }
+aside#alerts[variant="danger"] { background-color: var(--necst-danger-quiet); border-color: var(--necst-danger-border); }
+aside#alerts[variant="warning"] { background-color: var(--necst-warning-quiet); border-color: var(--necst-warning-border); }
 .alert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .alert-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; background: var(--necst-success-text); }
-wa-callout[variant="danger"] .alert-dot { background: var(--necst-danger-text); }
-wa-callout[variant="warning"] .alert-dot { background: var(--necst-warning-text); }
+aside[variant="danger"] .alert-dot { background: var(--necst-danger-text); }
+aside[variant="warning"] .alert-dot { background: var(--necst-warning-text); }
 .alert-title { font-size: var(--necst-fs-value); font-weight: 700; }
-wa-callout[variant="success"] .alert-title { color: var(--necst-success-text); }
-wa-callout[variant="danger"] .alert-title { color: var(--necst-danger-text); }
-wa-callout[variant="warning"] .alert-title { color: var(--necst-warning-text); }
+aside[variant="success"] .alert-title { color: var(--necst-success-text); }
+aside[variant="danger"] .alert-title { color: var(--necst-danger-text); }
+aside[variant="warning"] .alert-title { color: var(--necst-warning-text); }
 .alert-list { display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--necst-text); }
 .alert-list span + span::before { content: "·"; margin: 0 .6em; color: var(--necst-text-quiet); }
 .alert-list .lv-warning { color: var(--necst-warning-text); }
@@ -59,15 +55,14 @@ wa-callout[variant="warning"] .alert-title { color: var(--necst-warning-text); }
 #message { font-size: var(--necst-fs-body); color: var(--necst-text-quiet); }
 
 /* cards */
-wa-card.card, wa-card.hero { --spacing: 16px; --wa-panel-border-radius: 12px; border-radius: 12px; border-color: var(--necst-card-border, var(--necst-border)); background-color: var(--necst-surface); box-shadow: none; box-sizing: border-box; position: relative; min-width: 0; }
-wa-card.card { height: 100%; min-height: 0; overflow: hidden; font-size: var(--necst-fs-body); }
-wa-card.card::part(header) { padding: 12px 16px; border-block-end-color: var(--necst-card-border, var(--necst-border)); }
-wa-card.card::part(body) { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
-wa-card.hero::part(body) { padding: 18px 20px; }
-wa-card .card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-wa-card .card-head h2 { margin: 0; font-size: var(--necst-fs-title); font-weight: 650; white-space: nowrap; }
-wa-card .card-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-wa-card .card-actions { display: inline-flex; align-items: center; gap: 6px; }
+section.card, section.hero { --spacing: 16px; border: 1px solid; border-radius: 12px; border-color: var(--necst-card-border, var(--necst-border)); background-color: var(--necst-surface); box-shadow: none; box-sizing: border-box; position: relative; min-width: 0; }
+section.card { height: 100%; min-height: 0; overflow: hidden; font-size: var(--necst-fs-body); }
+section.card > .card-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
+section.hero { padding: 18px 20px; }
+section .card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+section .card-head h2 { line-height:1.2; margin: 0; font-size: var(--necst-fs-title); font-weight: 650; white-space: nowrap; }
+section .card-sub { color: var(--necst-text-quiet); font-size: var(--necst-fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+section .card-actions { display: inline-flex; align-items: center; gap: 6px; }
 .card-content { --card-visual-scale: 1; transform-origin: top left; }
 .card-content > * + * { margin-top: 10px; }
 
@@ -116,7 +111,6 @@ wa-card .card-actions { display: inline-flex; align-items: center; gap: 6px; }
 .hero-progress { margin-top: 14px; }
 .hero-progress .row { display: flex; justify-content: space-between; font-size: var(--necst-fs-body); color: var(--necst-text-quiet); margin-bottom: 6px; }
 .hero-progress .row b { color: var(--necst-text); }
-wa-progress-bar { --track-height: 10px; --track-color: var(--necst-surface-2); --indicator-color: var(--necst-brand); }
 .hero-details { margin-top: 12px; }
 .hero-details summary { cursor: pointer; color: var(--necst-text-quiet); font-size: var(--necst-fs-body); }
 .hero-details .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; margin-top: 10px; }
@@ -144,8 +138,9 @@ wa-progress-bar { --track-height: 10px; --track-color: var(--necst-surface-2); -
 
 /* tables / terminal */
 table { border-collapse: collapse; width: 100%; font-size: var(--necst-fs-body); table-layout: fixed; }
-th, td { text-align: left; padding: 6px 10px; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
+th, td { border-bottom:1px solid var(--border); text-align: left; padding: 6px 10px; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
 th { color: var(--necst-text-quiet); font-weight: 600; font-size: var(--necst-fs-label); }
+tbody tr:last-child td { border-bottom:0 }
 tbody tr:nth-child(odd) { background: var(--necst-surface-2); }
 tbody tr td:first-child, thead th:first-child { border-radius: 0; }
 #events { overflow: auto; border: 1px solid var(--necst-border); border-radius: 8px; }
@@ -156,19 +151,18 @@ tbody tr td:first-child, thead th:first-child { border-radius: 0; }
 #events td.ev-warning { color: var(--necst-warning-text); }
 pre { white-space: pre-wrap; overflow: auto; margin: 0; font-size: var(--necst-fs-body); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #terminal { max-height: none; }
-wa-drawer#terminalDrawer { --size: min(780px, 94vw); }
 
 .footer-note { padding: 0 24px 20px; color: var(--necst-text-quiet); font-size: var(--necst-fs-label); }
 
 /* layout editor (unlock mode) */
 body.layout-unlocked .grid { background-image: linear-gradient(to right, #f5b83d22 1px, transparent 1px), linear-gradient(to bottom, #f5b83d18 1px, transparent 1px); background-size: calc((100% - 11*var(--grid-gap))/12 + var(--grid-gap)) calc(var(--grid-row-h) + var(--grid-gap)); }
-body.layout-unlocked wa-card.card { outline: 1px dashed #f5b83d88; cursor: grab; }
-body.layout-unlocked wa-card.card .card-head h2::after { content: "  drag / resize / font"; font-size: 12px; color: var(--necst-warning-text); font-weight: 500; }
-body.layout-unlocked wa-card.card.dragging { opacity: .55; cursor: grabbing; }
-body.layout-unlocked wa-card.card.drag-over { outline: 2px solid #f5b83d; }
+body.layout-unlocked section.card { outline: 1px dashed #f5b83d88; cursor: grab; }
+body.layout-unlocked section.card .card-head h2::after { content: "  drag / resize / font"; font-size: 12px; color: var(--necst-warning-text); font-weight: 500; }
+body.layout-unlocked section.card.dragging { opacity: .55; cursor: grabbing; }
+body.layout-unlocked section.card.drag-over { outline: 2px solid #f5b83d; }
 body.layout-unlocked .plotbox, body.layout-unlocked pre, body.layout-unlocked table { pointer-events: none; }
 .card-font-tools { display: none; position: absolute; right: 8px; bottom: 8px; align-items: center; gap: 4px; z-index: 4; font-size: 12px; line-height: 1; touch-action: manipulation; }
-body.layout-unlocked .card-font-tools, wa-card.card:hover .card-font-tools { display: flex; }
+body.layout-unlocked .card-font-tools, section.card:hover .card-font-tools { display: flex; }
 .card-font-btn, .card-font-reset { font: inherit; line-height: 1; padding: 4px 7px; border: 1px solid var(--necst-border); border-radius: 999px; background: var(--necst-surface-2); color: var(--necst-text); cursor: pointer; }
 .card-font-btn:hover, .card-font-reset:hover { background: var(--necst-border); }
 .card-font-reset { min-width: 2.8rem; text-align: center; color: var(--necst-text-quiet); }
@@ -176,7 +170,7 @@ body.layout-unlocked .card-font-tools { pointer-events: auto; }
 .resize-grip { display: none; position: absolute; right: 3px; bottom: 3px; width: 15px; height: 15px; border-right: 2px solid var(--necst-warning-text); border-bottom: 2px solid var(--necst-warning-text); opacity: .75; cursor: nwse-resize; border-radius: 2px; z-index: 5; }
 body.layout-unlocked .resize-grip { display: block; pointer-events: auto; }
 body.layout-unlocked .card-font-tools { right: 26px; }
-body.layout-unlocked wa-card.card.resizing { outline: 2px solid var(--necst-warning-text); cursor: nwse-resize; }
+body.layout-unlocked section.card.resizing { outline: 2px solid var(--necst-warning-text); cursor: nwse-resize; }
 
 @media (max-width: 1100px) {
   .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -188,8 +182,8 @@ body.layout-unlocked wa-card.card.resizing { outline: 2px solid var(--necst-warn
      Without this, grid-auto-rows makes each auto-placed card collapse to one
      tiny row when the viewport becomes narrow. */
   .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
-  wa-card.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
-  wa-card.card::part(body) { overflow: visible; flex: 0 0 auto; }
+  section.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+  section.card > .card-body { overflow: visible; flex: 0 0 auto; }
   .planview .card-content { flex: 0 0 auto; }
   .plotbox { min-height: 260px; }
   .planview .card-content { height: auto; }
@@ -200,8 +194,8 @@ body.layout-unlocked wa-card.card.resizing { outline: 2px solid var(--necst-warn
 }
 body.narrow-layout main { padding: 12px; }
 body.narrow-layout .grid { display: flex; flex-direction: column; gap: 12px; grid-template-columns: none; grid-auto-rows: auto; }
-body.narrow-layout wa-card.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
-body.narrow-layout wa-card.card::part(body) { overflow: visible; flex: 0 0 auto; }
+body.narrow-layout section.card[data-card-id] { grid-column: auto !important; grid-row: auto !important; min-height: auto !important; height: auto !important; overflow: visible; }
+body.narrow-layout section.card > .card-body { overflow: visible; flex: 0 0 auto; }
 body.narrow-layout .planview .card-content { flex: 0 0 auto; }
 body.narrow-layout .plotbox { min-height: 260px; }
 body.narrow-layout .planview .card-content { height: auto; }
@@ -209,6 +203,29 @@ body.narrow-layout .planview .plotbox { height: min(88vw, 520px) !important; min
 body.narrow-layout .hero-grid { grid-template-columns: minmax(0, 1fr); }
 body.narrow-layout .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr); }
+* { box-sizing:border-box }
+button, #layoutMenuButton { color:var(--fg); background:transparent; border:1px solid var(--border); padding:0 14px; height:38px; border-radius:6px; font:600 14px var(--necst-font); cursor:pointer }
+button:hover, #layoutMenuButton:hover { background:var(--necst-surface-2) }
+.badge { display:inline-flex; align-items:center; min-height:24.75px; line-height:1; padding:2px 9.125px; border-radius:999px; white-space:nowrap }
+#alerts { border:1px solid }
+section.card { display:flex; flex-direction:column }
+.card-bar { display:flex; align-items:center; gap:8px; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border) }
+.card-bar > :last-child { flex-shrink:0 }
+.card-bar > .card-head { flex-shrink:1 }
+.hero-details { border:1px solid var(--border); border-radius:8px; padding:14px 16px }
+.hero-details summary { font-weight:600 }
+#layoutMenu { position:relative }
+#layoutMenuButton { min-width:102.5px; display:flex; align-items:center; gap:12px; list-style:none }
+#layoutMenuButton::after { content:"▾" }
+#layoutOptions { position:absolute; top:100%; right:0; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px; min-width:185px; z-index:10; box-shadow:0 8px 20px #0006 }
+#layoutOptions button { width:100%; border:none; text-align:left }
+.json-link { display:inline-flex; height:38px; align-items:center }
+#terminalOpen, .json-link { color:var(--necst-brand-text); border:none; padding:0 12px; font-weight:600 }
+#terminalDrawer { margin:0 0 0 auto; height:100%; max-height:100%; width:min(780px,94vw); border:1px solid var(--border); padding:20px; background:var(--panel); color:var(--fg) }
+#terminalDrawer::backdrop { background:#0007 }
+#terminalDrawer form { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px }
+#terminalDrawer pre { white-space:pre-wrap; overflow-wrap:anywhere }
+#bar { height:10px; overflow:hidden; border-radius:6px }
 </style>
 {% endblock %}
 {% block contents %}
@@ -224,27 +241,28 @@ body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr
       <span class="clock">LST <b id="clockLst">--:--:--</b></span>
       <span class="timesrc" id="timeSrc" title="Time source reported by the spectrometer (IRIG-B)">GPS &middot; IRIG-B</span>
     </div>
-    <wa-badge id="freshBadge" variant="neutral" appearance="filled-outlined" pill>Connecting&hellip;</wa-badge>
-    <wa-badge variant="neutral" appearance="filled-outlined" pill title="This page only reads status; it cannot send commands">Read-only</wa-badge>
+    <span class="badge" id="freshBadge" variant="neutral">Connecting&hellip;</span>
+    <span class="badge" variant="neutral" title="This page only reads status; it cannot send commands">Read-only</span>
     <span class="necst-vsep" aria-hidden="true"></span>
-    <wa-dropdown id="layoutMenu" placement="bottom-end">
-      <wa-button slot="trigger" id="layoutMenuButton" appearance="outlined" size="s" with-caret title="Card layout tools">Layout</wa-button>
-      <wa-dropdown-item id="layoutRowMinus" title="Make grid rows shorter">Row &minus;</wa-dropdown-item>
-      <wa-dropdown-item id="layoutRowPlus" title="Make grid rows taller">Row +</wa-dropdown-item>
-      <wa-dropdown-item id="layoutToggle" title="Unlock card layout editing">Layout: locked</wa-dropdown-item>
-      <wa-dropdown-item id="layoutReset" title="Restore the standard card order and grid sizes">Reset layout</wa-dropdown-item>
-    </wa-dropdown>
-    <wa-button href="/api/state" target="_blank" appearance="plain" size="s" title="Raw progress state (JSON)">JSON</wa-button>
+    <details id="layoutMenu">
+      <summary id="layoutMenuButton" title="Card layout tools">Layout</summary>
+      <div id="layoutOptions">
+      <button id="layoutRowMinus" title="Make grid rows shorter">Row &minus;</button>
+      <button id="layoutRowPlus" title="Make grid rows taller">Row +</button>
+      <button id="layoutToggle" title="Unlock card layout editing">Layout: locked</button>
+      <button id="layoutReset" title="Restore the standard card order and grid sizes">Reset layout</button>
+    </div></details>
+    <a class="json-link" href="/api/state" target="_blank" appearance="plain" size="s" title="Raw progress state (JSON)">JSON</a>
   </div>
 </header>
 <main>
-<wa-callout id="alerts" variant="success" appearance="filled-outlined"><div class="alert-row"><span class="alert-dot"></span><span class="alert-title" id="alertTitle">No alerts</span><span class="alert-list" id="alertList"></span></div></wa-callout>
+<aside id="alerts" variant="success"><div class="alert-row"><span class="alert-dot"></span><span class="alert-title" id="alertTitle">No alerts</span><span class="alert-list" id="alertList"></span></div></aside>
 <div id="message"></div>
 
-<wa-card class="hero" id="hero" appearance="outlined">
+<section class="hero" id="hero" appearance="outlined">
   <div class="hero-grid">
     <div>
-      <div class="hero-title"><h1 id="heroTarget">-</h1><wa-badge id="heroType" variant="brand" appearance="filled-outlined" pill hidden></wa-badge><wa-badge id="heroState" variant="neutral" appearance="filled-outlined" pill hidden></wa-badge></div>
+      <div class="hero-title"><h1 id="heroTarget">-</h1><span class="badge" id="heroType" variant="brand" hidden></span><span class="badge" id="heroState" variant="neutral" hidden></span></div>
       <div class="kv hero-kv" id="heroKv"></div>
     </div>
     <div class="tiles">
@@ -254,26 +272,56 @@ body.narrow-layout .hero-details .two-col { grid-template-columns: minmax(0, 1fr
       <div class="tile" id="tilePhase"><div class="t-label">Phase</div><div class="t-value ok" id="tilePhaseValue">-</div><div class="t-sub" id="tilePhaseSub">-</div></div>
     </div>
   </div>
-  <div class="hero-progress"><div class="row"><span id="heroProgressLabel">Progress</span><b id="heroPct">0 %</b></div><wa-progress-bar id="bar" value="0" label="Observation progress"></wa-progress-bar></div>
+  <div class="hero-progress"><div class="row"><span id="heroProgressLabel">Progress</span><b id="heroPct">0 %</b></div><div id="bar">{{ embed(roots.completion) }}</div></div>
   <details class="hero-details"><summary>All observation / plan fields</summary><div class="two-col"><div><h3>Observation</h3><div class="kv" id="observation"></div></div><div><h3>Plan</h3><div class="kv" id="plan"></div></div></div></details>
-</wa-card>
+</section>
 
 <div class="grid">
-<wa-card class="card planview" data-card-id="planview"><div slot="header" class="card-head"><h2>Plan view</h2><span class="card-sub" id="planviewSub">equal scale</span></div><div slot="header-actions" class="card-actions plot-scale-tools" title="Change the Plan View plot size inside this card"><wa-button id="plotScaleMinus" size="s" appearance="outlined" title="Make Plan View smaller">&minus;</wa-button><wa-button id="plotScaleReset" size="s" appearance="outlined" title="Fit Plan View to card">Fit</wa-button><wa-button id="plotScalePlus" size="s" appearance="outlined" title="Make Plan View larger">+</wa-button><span id="plotScaleReadout">100%</span></div>
+<section class="card planview" data-card-id="planview">
+  <div class="card-bar"><div class="card-head"><h2>Plan view</h2><span class="card-sub" id="planviewSub">equal scale</span></div><div class="card-actions plot-scale-tools" title="Change the Plan View plot size inside this card"><button id="plotScaleMinus" size="s" appearance="outlined" title="Make Plan View smaller">&minus;</button><button id="plotScaleReset" size="s" appearance="outlined" title="Fit Plan View to card">Fit</button><button id="plotScalePlus" size="s" appearance="outlined" title="Make Plan View larger">+</button><span id="plotScaleReadout">100%</span></div></div>
+  <div class="card-body"><div class="card-content">
 <div class="legend"><span style="color:var(--c-done)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Done</span></span><span style="color:var(--c-cur)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Current</span></span><span style="color:var(--c-pend)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Pending</span></span><span style="color:var(--c-enc)"><i class="sw"></i><span style="color:var(--necst-text-quiet)">Encoder</span></span></div>
 <div id="plotview" class="plotbox">-</div>
-<div class="kv planinfo" id="planinfo"></div></wa-card>
-<wa-card class="card positionview" data-card-id="position"><div slot="header" class="card-head"><h2>Live position</h2><span class="card-sub" id="positionSub">AltAz</span></div><wa-badge slot="header-actions" id="positionBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="azel" id="positionBig"></div><div class="kv" id="position"></div></wa-card>
-<wa-card class="card spectrometerview" data-card-id="spectrometer"><div slot="header" class="card-head"><h2>Spectrometer</h2></div><wa-badge slot="header-actions" id="spectrometerBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="spectrometer"></div></wa-card>
-<wa-card class="card activityview" data-card-id="activity"><div slot="header" class="card-head"><h2>Activity</h2></div><wa-badge slot="header-actions" id="activityBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="activity"></div></wa-card>
-<wa-card class="card queueview" data-card-id="queue"><div slot="header" class="card-head"><h2>Command queue</h2></div><wa-badge slot="header-actions" id="queueBadge" variant="neutral" appearance="filled-outlined" pill>-</wa-badge><div class="kv" id="queue"></div></wa-card>
-<wa-card class="card traceview" data-card-id="trace"><div slot="header" class="card-head"><h2>System trace</h2></div><div class="kv" id="trace"></div></wa-card>
-<wa-card class="card envview" data-card-id="environment"><div slot="header" class="card-head"><h2>Environment</h2></div><div class="kv" id="environment"></div></wa-card>
-<wa-card class="card geometryview" data-card-id="geometry"><div slot="header" class="card-head"><h2>Geometry</h2></div><div class="kv" id="geometry"></div></wa-card>
-<wa-card class="card eventview" data-card-id="events"><div slot="header" class="card-head"><h2>Recent events</h2><span class="card-sub">last 10</span></div><a slot="header-actions" href="/api/events?limit=200" target="_blank" rel="noopener" title="Open the full event log as JSON">Show all</a><div id="events"></div></wa-card>
-<wa-card class="card filesview" data-card-id="files"><div slot="header" class="card-head"><h2>Files</h2></div><wa-button slot="header-actions" id="terminalOpen" size="s" appearance="plain" variant="brand" title="Open the rendered terminal text view">Terminal view</wa-button><div class="kv" id="paths"></div></wa-card>
+<div class="kv planinfo" id="planinfo"></div></div></div>
+</section>
+<section class="card positionview" data-card-id="position">
+  <div class="card-bar"><div class="card-head"><h2>Live position</h2><span class="card-sub" id="positionSub">AltAz</span></div><span class="badge" id="positionBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="azel" id="positionBig"></div><div class="kv" id="position"></div></div></div>
+</section>
+<section class="card spectrometerview" data-card-id="spectrometer">
+  <div class="card-bar"><div class="card-head"><h2>Spectrometer</h2></div><span class="badge" id="spectrometerBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="spectrometer"></div></div></div>
+</section>
+<section class="card activityview" data-card-id="activity">
+  <div class="card-bar"><div class="card-head"><h2>Activity</h2></div><span class="badge" id="activityBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="activity"></div></div></div>
+</section>
+<section class="card queueview" data-card-id="queue">
+  <div class="card-bar"><div class="card-head"><h2>Command queue</h2></div><span class="badge" id="queueBadge" variant="neutral">-</span></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="queue"></div></div></div>
+</section>
+<section class="card traceview" data-card-id="trace">
+  <div class="card-bar"><div class="card-head"><h2>System trace</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="trace"></div></div></div>
+</section>
+<section class="card envview" data-card-id="environment">
+  <div class="card-bar"><div class="card-head"><h2>Environment</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="environment"></div></div></div>
+</section>
+<section class="card geometryview" data-card-id="geometry">
+  <div class="card-bar"><div class="card-head"><h2>Geometry</h2></div></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="geometry"></div></div></div>
+</section>
+<section class="card eventview" data-card-id="events">
+  <div class="card-bar"><div class="card-head"><h2>Recent events</h2><span class="card-sub">last 10</span></div><a href="/api/events?limit=200" target="_blank" rel="noopener" title="Open the full event log as JSON">Show all</a></div>
+  <div class="card-body"><div class="card-content"><div id="events"></div></div></div>
+</section>
+<section class="card filesview" data-card-id="files">
+  <div class="card-bar"><div class="card-head"><h2>Files</h2></div><button id="terminalOpen" size="s" appearance="plain" variant="brand" title="Open the rendered terminal text view">Terminal view</button></div>
+  <div class="card-body"><div class="card-content"><div class="kv" id="paths"></div></div></div>
+</section>
 </div>
 </main>
 <div class="footer-note">{{ embed(roots.dashboard) }}</div>
-<wa-drawer id="terminalDrawer" label="Terminal view" placement="end" light-dismiss><pre id="terminal"></pre></wa-drawer>
+<dialog id="terminalDrawer"><form method="dialog"><b>Terminal view</b><button aria-label="Close">×</button></form><pre id="terminal"></pre></dialog>
 {% endblock %}

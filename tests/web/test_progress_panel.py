@@ -123,7 +123,11 @@ def test_panel_push_and_layout(monitor):
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.on(
             "request",
-            lambda req: requests.append(req.url) if "/api/" in req.url else None,
+            lambda req: (
+                requests.append(req.url)
+                if "/api/" in req.url or "webawesome" in req.url
+                else None
+            ),
         )
         page.route("**/api/**", lambda route: route.abort())
         page.goto(owner.url)
@@ -131,6 +135,8 @@ def test_panel_push_and_layout(monitor):
             "document.querySelector('#heroTarget').textContent.includes('Orion')"
         )
         assert page.locator("[data-card-id]").count() == 10
+        assert page.locator("#bar progress").count() == 1
+        assert not page.locator("wa-card,wa-button,wa-badge").count()
         elapsed = page.inner_text("#tileElapsedValue")
         page.wait_for_function(
             "v => document.querySelector('#tileElapsedValue').textContent !== v",

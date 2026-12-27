@@ -3625,6 +3625,20 @@ def build_state(
     return state
 
 
+def completion_percent(snapshot: Mapping[str, Any]) -> float:
+    plan = snapshot.get("plan") or {}
+    value = plan.get("percent")
+    if not isinstance(value, (int, float)) or not math.isfinite(value):
+        index, total = plan.get("index0"), plan.get("total")
+        if not isinstance(index, int) or not isinstance(total, int) or total <= 0:
+            return 0.0
+        end = plan.get("index0_end")
+        if isinstance(end, int):
+            index = max(index, end)
+        value = 100 * (index + 1) / total
+    return min(100.0, max(0.0, value))
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     """Run a Panel session per browser, sharing one read-only telemetry source."""
     import asyncio
@@ -3696,9 +3710,25 @@ def cmd_serve(args: argparse.Namespace) -> int:
             refresh_ms=refresh_ms, margin=0, sizing_mode="stretch_width"
         )
 
+        completion = pn.indicators.Progress(
+            name="Observation progress",
+            value=0,
+            max=1000,
+            height=10,
+            margin=0,
+            sizing_mode="stretch_width",
+            bar_color="primary",
+            stylesheets=[
+                "progress.primary[value] {display:block!important; margin:0; height:10px; --primary-bg-color:#0071ec} progress[value]::-webkit-progress-bar {background:#22262c!important} progress.primary[value]::-webkit-progress-value {background:#0071ec!important}"
+            ],
+        )
+
         async def refresh():
             try:
-                view.snapshot = await sample()
+                state = await sample()
+                percent = completion_percent(state["snapshot"])
+                completion.value = round(percent * 10)
+                view.snapshot = dict(state, completion=percent)
             except Exception as exc:
                 logging.exception("Cannot update progress")
                 view.snapshot = {
@@ -3708,7 +3738,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         pn.state.onload(refresh)
         pn.state.add_periodic_callback(refresh, period=refresh_ms)
-        return pn.Template(template, items={"dashboard": view})
+        return pn.Template(
+            template, items={"dashboard": view, "completion": completion}
+        )
 
     class ExportHandler(RequestHandler):
         """Read-only compatibility URLs for bookmarks, JSON and Show all."""

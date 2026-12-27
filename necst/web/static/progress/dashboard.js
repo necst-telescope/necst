@@ -193,19 +193,7 @@ function setCardDraggable(card, enabled) {
   card.setAttribute('aria-grabbed', enabled ? 'false' : 'false');
 }
 function ensureCardContentWrapper(card) {
-  if (!card) return null;
-  const existing = directChildByClass(card, 'card-content');
-  if (existing) return existing;
-  const wrapper = document.createElement('div');
-  wrapper.className = 'card-content';
-  const children = Array.from(card.childNodes);
-  for (const child of children) {
-    if (child.nodeType === 1 && child.hasAttribute && child.hasAttribute('slot')) continue;  // wa-card header / header-actions slots
-    if (child.nodeType === 1 && child.classList && (child.classList.contains('card-font-tools') || child.classList.contains('resize-grip'))) continue;
-    wrapper.appendChild(child);
-  }
-  card.insertBefore(wrapper, card.firstChild);
-  return wrapper;
+  return card.querySelector('.card-content');
 }
 function applyCardVisualScale(card, fontScale) {
   if (!card) return;
@@ -725,15 +713,6 @@ function kv(id, obj, keys) {
   }
 }
 function stateClass(s) { return ['running','finished','error','aborted','cleanup'].includes(String(s||'').toLowerCase()) ? String(s).toLowerCase() : ''; }
-function pct(plan) {
-  // Observations with known duration provide the percentage of time.
-  if (Number.isFinite(plan?.percent)) return Math.max(0, Math.min(100, plan.percent));
-  if (Number.isInteger(plan?.index0) && Number.isInteger(plan?.total) && plan.total > 0) {
-    const end = Number.isInteger(plan?.index0_end) && plan.index0_end >= plan.index0 ? plan.index0_end : plan.index0;
-    return Math.max(0, Math.min(100, 100*(end+1)/plan.total));
-  }
-  return 0;
-}
 function pair(v) { if (!Array.isArray(v) || v.length < 2) return null; const x=Number(v[0]), y=Number(v[1]); return Number.isFinite(x)&&Number.isFinite(y) ? [x,y] : null; }
 function coordFrame(v, fallback='') { return Array.isArray(v) && v.length >= 3 && v[2] !== undefined && v[2] !== null ? String(v[2]) : fallback; }
 function coordText(v, unit='deg', digits=3) {
@@ -767,9 +746,9 @@ function azUnwrapBadgeHtml(a) {
   const role = !a.az_unwrap_valid ? 'warning' : (b !== 0 ? 'important' : 'muted');
   const main = Number.isFinite(b) ? `unwrap ${b > 0 ? '+' : ''}${b}` : 'unwrap ?';
   const variant = role === 'warning' ? 'warning' : (role === 'important' ? 'brand' : 'neutral');
-  const rawBadge = Number.isFinite(raw) && b !== 0 ? `<wa-badge class="nowrap" variant="neutral" appearance="filled-outlined">raw ${raw.toFixed(3)}°</wa-badge>` : '';
-  const stateBadge = state && state !== 'ok' ? `<wa-badge class="nowrap" variant="warning" appearance="filled-outlined">${esc(state)}</wa-badge>` : '';
-  return `<div class="unwrap-badges"><wa-badge class="nowrap" variant="${variant}" appearance="filled-outlined">${esc(main)}</wa-badge>${rawBadge}${stateBadge}</div>`;
+  const rawBadge = Number.isFinite(raw) && b !== 0 ? `<span class="badge nowrap" variant="neutral">raw ${raw.toFixed(3)}°</span>` : '';
+  const stateBadge = state && state !== 'ok' ? `<span class="badge nowrap" variant="warning">${esc(state)}</span>` : '';
+  return `<div class="unwrap-badges"><span class="badge nowrap" variant="${variant}">${esc(main)}</span>${rawBadge}${stateBadge}</div>`;
 }
 function usableText(v) { const t = val(v); return (!t || t === '-' || t === 'None' || t === 'null' || t === 'unknown') ? '' : t; }
 function inferTargetFromName(text) {
@@ -2314,10 +2293,9 @@ function renderHero(snap, psummary, s, fresh, lifeState, finalState) {
   phaseSub.textContent = invalid ? `${stage ? stage + ' · ' : ''}data may be invalid` : ([stage, usableText(act.data_state).replace(/_/g, ' ')].filter(Boolean).join(' · ') || '-');
   phaseSub.className = 't-sub' + (invalid ? ' danger' : '');
   document.getElementById('tilePhase').className = 'tile' + (invalid ? ' danger' : '');
-  const p = pct(plan);
+  const p = s.completion;
   document.getElementById('heroPct').textContent = `${p.toFixed(0)} %`;
-  const bar = document.getElementById('bar');
-  bar.value = Number(p.toFixed(1));
+
 }
 function eventRoleClass(name) {
   const n = String(name || '').toLowerCase();
@@ -2338,9 +2316,11 @@ function initChrome() {
     consoleLink.title = 'Operator console (set with ?console=URL; default port 8092)';
   }
   const menu = document.getElementById('layoutMenu');
-  if (menu) menu.addEventListener('wa-select', (event) => {
-    const id = event.detail?.item?.id;
-    if (id === 'layoutRowMinus' || id === 'layoutRowPlus') event.preventDefault();  // keep the menu open while tuning rows
+  document.addEventListener('click', event => {
+    if (!menu.contains(event.target) || ['layoutToggle', 'layoutReset'].includes(event.target.id)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') menu.open = false;
   });
   const drawer = document.getElementById('terminalDrawer');
   const open = document.getElementById('terminalOpen');
@@ -2348,12 +2328,14 @@ function initChrome() {
     const stopBubble = (event) => { event.stopPropagation(); };
     open.addEventListener('pointerdown', stopBubble);
     open.addEventListener('mousedown', stopBubble);
-    open.addEventListener('click', () => { drawer.open = true; });
+    open.addEventListener('click', () => drawer.showModal());
+    drawer.addEventListener('click', e => {
+      if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
+    });
   }
   setInterval(tickClock, 500);
 }
 
-function waVariantForRole(role) { return role === 'warning' || role === 'critical' ? (role === 'critical' ? 'danger' : 'warning') : (role === 'important' ? 'brand' : 'neutral'); }
 // A disconnected WebSocket must not leave an apparently live display.
 let lastFrame = Date.now();
 function renderProgress(s) {
@@ -2475,7 +2457,7 @@ function renderProgress(s) {
 }
 
 // Panel owns one model per browser. The template keeps the cards in light
-// DOM for Web Awesome, the layout editor and Plan view's ResizeObserver.
+// DOM for the layout editor and Plan view's ResizeObserver.
 export function render({ model }) {
   initLayoutEditor();
   initPlanPlotControls();
