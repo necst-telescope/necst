@@ -47,6 +47,7 @@ setup(
         ("share/" + package_name, ["package.xml"]),
     ],
     install_requires=["setuptools"],
+    extras_require={"progress": ["panel>=1.8,<2"]},
     zip_safe=True,
     maintainer="Kaoru Nishikawa",
     maintainer_email="k.nishikawa@a.phys.nagoya-u.ac.jp",

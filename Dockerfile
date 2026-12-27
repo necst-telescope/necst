@@ -20,6 +20,7 @@ RUN pip install setuptools==70.3.0
 
 RUN git clone https://github.com/necst-telescope/necst.git $ROS2_WS/src/necst/ \
     && pip install git+https://github.com/necst-telescope/neclib.git
+RUN pip install "panel>=1.8,<2"
 RUN pip install ipython \
     --ignore-installed psutil
 

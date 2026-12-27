@@ -26,6 +26,7 @@ RUN apt-get update \
 USER $USERNAME
 
 RUN pip3 install \
+    "panel>=1.8,<2" \
     "docker-launch>=0.2.1" \
     "git+https://github.com/necst-telescope/neclib.git" \
     && pip3 install \
